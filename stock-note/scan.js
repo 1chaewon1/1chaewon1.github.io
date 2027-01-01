@@ -55,7 +55,7 @@ export function scanPage(view, h) {
 
   /* ---------- 확인 화면 ---------- */
   function check() {
-    const account = () => st.account.trim() || '기본 계좌';
+    const account = () => C.sameAccount(st.account, h.accounts());
     const usd = (t) => t.cur === 'USD', num = C.parseNum;
     function toRecord(t, id) {
       const r = { id, type: t.type, date: t.date, account: account(), stock: C.resolveStock(t.stock), memo: '', photos: [], createdAt: Date.now(), updatedAt: Date.now() };
@@ -115,7 +115,7 @@ export function scanPage(view, h) {
     const card = (i) => $(`[data-i="${i}"]`, view);
     function paint() { // 글자를 치는 칸은 다시 그리지 않는다
       findTwins();
-      $('[data-accs]', view).innerHTML = h.accounts().filter((a) => a !== st.account.trim()).slice(0, 4).map((a) => `<button type="button" class="chip" data-acc="${esc(a)}">${esc(a)}</button>`).join('');
+      $('[data-accs]', view).innerHTML = h.accountHints(st.account).map((a) => `<button type="button" class="chip" data-acc="${esc(a)}">${esc(a)}</button>`).join('') + (h.accounts().length > 4 ? '<button type="button" class="chip" data-findacc>계좌 찾아 고르기</button>' : '');
       st.items.forEach((t, i) => {
         const el = card(i), q = num(t.qty), p = num(t.price), bad = problem(t), name = C.TYPE_NAME[t.type] || '구분 모름';
         el.classList.toggle('off', !t.on); $('[data-on]', el).checked = t.on; $('[data-state]', el).textContent = t.on ? '넣기' : '빼기';
@@ -143,7 +143,9 @@ export function scanPage(view, h) {
       $('details', el).ontoggle = (e) => { t.open = e.target.open; };
     });
     const acc = $('[data-account]', view); acc.oninput = () => { st.account = acc.value; paint(); };
-    $('[data-accs]', view).onclick = (e) => { const b = e.target.closest('[data-acc]'); if (b) { st.account = acc.value = b.dataset.acc; paint(); acc.focus({ preventScroll: true }); } };
+    $('[data-accs]', view).onclick = async (e) => {
+      if (e.target.closest('[data-findacc]')) { const a = await h.chooseAccounts({ one: true }); if (a != null && acc.isConnected) { st.account = acc.value = a; paint(); } return; }
+      const b = e.target.closest('[data-acc]'); if (b) { st.account = acc.value = b.dataset.acc; paint(); acc.focus({ preventScroll: true }); } };
     $('[data-again]', view).onclick = async () => { if (await h.ask('다른 캡처를 고를까요?', '지금 읽은 거래는 노트에 적지 않고 지워요.', [[false, '계속 확인하기', 'main'], [true, '지우고 고르기', 'danger']])) { reset(); redraw(); scrollTo(0, 0); } };
     let busy = false;
     $('[data-save]', view).onclick = async () => {

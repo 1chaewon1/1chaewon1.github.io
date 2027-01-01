@@ -96,6 +96,29 @@ export const isKnownUs = (input) => US_NAMES.has(resolveStock(input));
 export const stockKey = (name, cur) => String(name).replace(/\s+/g, '').toLowerCase() + (cur === 'USD' ? '|usd' : '');
 export const keyOf = (r) => stockKey(r.stock, r.cur);
 
+/* ---------- 찾기와 계좌 이름 ---------- */
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JUNG = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅗㅏ', 'ㅗㅐ', 'ㅗㅣ', 'ㅛ', 'ㅜ', 'ㅜㅓ', 'ㅜㅔ', 'ㅜㅣ', 'ㅠ', 'ㅡ', 'ㅡㅣ', 'ㅣ'];
+const JONG = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ', 'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const plain = (s) => String(s).replace(/\s+/g, '').toLowerCase();
+const split = (s, first) => [...plain(s)].map((c) => {
+  const n = c.charCodeAt(0) - 0xac00; if (n < 0 || n > 11171) return c;
+  return first ? CHO[Math.floor(n / 588)] : CHO[Math.floor(n / 588)] + JUNG[Math.floor(n % 588 / 28)] + JONG[n % 28];
+}).join('');
+/** 글자를 다 치기 전에도 찾는다: '박채원'은 '박ㅊ', '박채', '박챙'(치는 중), 'ㅂㅊㅇ'으로 모두 나온다. */
+export const finds = (text, query) => String(query).split(/\s+/).filter(Boolean).every((w) => (/^[ㄱ-ㅎ]+$/.test(w) ? split(text, true).includes(w) : split(text).includes(split(w))));
+/** '박채원 키움' → '박채원'. 이름을 나눠 적지 않았으면 전체를 쓴다. */
+export const ownerOf = (account) => (account === '기본 계좌' ? account : account.trim().split(/\s+/)[0]);
+/** 띄어쓰기만 다른 계좌가 이미 있으면 그 이름을 쓴다. '박채원키움'과 '박채원 키움'이 갈라지지 않게 한다. */
+export const sameAccount = (name, list) => { const s = String(name).trim().replace(/\s+/g, ' ') || '기본 계좌'; return list.find((a) => a === s) || list.find((a) => plain(a) === plain(s)) || s; };
+/** 고른 계좌를 짧게 부르는 말 */
+export function accountsText(picked, all) {
+  if (!picked.length) return `전체 계좌 ${all.length}개`;
+  if (picked.length === 1) return picked[0];
+  const o = [...new Set(picked.map(ownerOf))];
+  return `${o.length > 2 ? `${o[0]} 외 ${o.length - 1}명` : o.join('·')} 계좌 ${picked.length}개`;
+}
+
 /* ---------- 계산 ---------- */
 // 모든 금액은 거래 통화(원 또는 달러)로 계산하고, 이름 끝이 K인 값은 거래한 날 환율로 바꾼 원화다.
 export const isUsd = (r) => r.cur === 'USD';

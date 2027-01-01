@@ -49,9 +49,9 @@ function change(records, more = {}) {
 }
 /** 저장 직후, 무엇이 어떻게 됐는지 한 문장으로 알려 준다. */
 function doneText(r) {
-  const res = compute(), s = res.stocks.get(keyOf(r));
+  const res = compute(), mine = res.stocks.get(keyOf(r))?.accounts.get(r.account); // 평균은 그 계좌 것만
   if (r.type === 'div') return `${r.stock} 배당 ${cash(r.amount, r.cur)} 적었어요`;
-  if (r.type === 'buy') return `${r.stock} ${qtyText(r.qty)} 매수, 이제 평균 ${cash(s.avg ?? r.price, r.cur)}`;
+  if (r.type === 'buy') return `${r.stock} ${qtyText(r.qty)} 매수, 이제 평균 ${cash(mine?.qty > 0 ? mine.cost / mine.qty : r.price, r.cur)}`;
   const p = res.results.get(r.id)?.profit;
   return `${r.stock} ${qtyText(r.qty)} 매도${p == null ? '를 적었어요' : p > 0 ? `, ${cash(p, r.cur)} 벌었어요` : p < 0 ? `, ${cash(-p, r.cur)} 손실이에요` : ', 손익은 0원이에요'}`;
 }
@@ -121,13 +121,18 @@ function numberInput(el) {
 }
 
 /* ---------- 기록 입력 폼 (새로 적기·고치기 공용) ---------- */
-const blankDraft = (type) => ({ type, date: today(), dateAuto: true, cur: 'KRW', fx: '', account: S.state.lastAccount || '', stock: '', qty: '', price: '', amount: '', fee: '', tax: '', memo: '', photos: [] });
+const blankDraft = (type) => ({ type, date: today(), dateAuto: true, cur: 'KRW', fx: '', account: pickedAccs.length === 1 ? pickedAccs[0] : S.state.lastAccount || '', stock: '', qty: '', price: '', amount: '', fee: '', tax: '', memo: '', photos: [] });
 function draftOf(r) {
   const d = { ...blankDraft(r.type), ...r, dateAuto: false, photos: r.photos.map((id) => ({ id })) };
   for (const k of ['qty', 'price', 'amount', 'fee', 'tax', 'fx']) d[k] = r[k] == null ? '' : commas(String(r[k]));
   return d;
 }
 let formNo = 0;
+/** 치는 중이면 맞는 계좌를, 이미 있는 계좌가 적혀 있거나 비어 있으면 최근에 쓴 계좌를 보여 준다. */
+function accountHints(typed) {
+  const t = typed.trim(), list = accounts().filter((a) => a !== t), hit = t && !accounts().includes(t) ? list.filter((a) => C.finds(a, t)) : [];
+  return hit.length ? hit.slice(0, 8) : list.slice(0, 4);
+}
 /** 사람이 적은 내용만 모은 글. 처음과 달라졌는지 견줄 때 쓴다. */
 const typedText = (d) => JSON.stringify([d.date, d.account, d.stock, d.cur, d.qty, d.price, d.amount, d.fee, d.tax, d.memo, d.fxTouched ? d.fx : '', d.photos.map((p) => p.id), !!d.loading]);
 
@@ -161,7 +166,7 @@ function recordForm(root, d, done) {
     <div class="under chips"><button type="button" class="chip" data-day="0">오늘</button><button type="button" class="chip" data-day="-1">어제</button></div>`;
   root.innerHTML = `<form class="page" novalidate>
     ${trade ? `<div class="seg" role="group" aria-label="구분"><button type="button" data-type="buy" aria-pressed="${d.type === 'buy'}">매수 (샀음)</button><button type="button" data-type="sell" aria-pressed="${d.type === 'sell'}">매도 (팔았음)</button></div>` : ''}
-    ${d.type === 'note' ? when : `<details class="when" ${d.id || d.date !== today() || d.type === 'div' || d.open ? 'open' : ''}><summary><span data-when></span></summary>${when}${line('account', '계좌명', '예: 키움')}<div class="under chips" data-acc></div></details>
+    ${d.type === 'note' ? when : `<details class="when" ${d.id || d.date !== today() || d.type === 'div' || d.open ? 'open' : ''}><summary><span data-when></span></summary>${when}${line('account', '계좌명', '예: 키움')}<div class="under chips" data-acc></div>${accounts().length > 4 ? '<div class="under"><button type="button" class="chip" data-findacc>계좌 찾아 고르기</button></div>' : ''}</details>
       ${line('stock', '종목명', '이름 또는 코드')}<div class="under" data-stk></div>
       <div class="seg cur" role="group" aria-label="통화"><button type="button" data-cur="KRW">원 (국내)</button><button type="button" data-cur="USD">달러 (미국)</button></div>`}
     ${trade ? line('qty', '수량', '0', '주') + '<div class="under" data-hold></div>' + line('price', '단가', '0', '$') : ''}
@@ -182,7 +187,7 @@ function recordForm(root, d, done) {
   function held() {
     const key = C.stockKey(C.resolveStock(d.stock), d.cur);
     const until = others().filter((r) => r.date <= d.date);
-    return compute(until).stocks.get(key)?.accounts.get(d.account.trim() || '기본 계좌') || null;
+    return compute(until).stocks.get(key)?.accounts.get(C.sameAccount(d.account, accounts())) || null;
   }
   const us = () => d.cur === 'USD';
   /** 이미 적은 종목이거나 잘 알려진 미국 종목이면 통화를 대신 골라 준다. 다시 그리지 않아 한글 입력이 끊기지 않는다. */
@@ -200,7 +205,7 @@ function recordForm(root, d, done) {
       $$('[data-cur]', form).forEach((b) => b.setAttribute('aria-pressed', b.dataset.cur === d.cur));
       $$('[data-unit=""]', form).forEach((u) => { u.textContent = us() ? '달러' : '원'; });
       $('[data-when]', form).textContent = `${d.date === today() ? '오늘' : C.parseDate(d.date) ? dateText(d.date) : '날짜 없음'} · ${d.account.trim() || '기본 계좌'}`;
-      const acc = accounts().filter((a) => a !== d.account.trim()).slice(0, 4);
+      const acc = accountHints(d.account);
       $('[data-acc]', form).innerHTML = acc.map((a) => `<button type="button" class="chip" data-set="account" data-v="${esc(a)}">${esc(a)}</button>`).join('');
       const typed = C.stockKey(d.stock), real = C.resolveStock(d.stock);
       const names = stockList().filter((s) => C.stockKey(s.name) !== typed && C.stockKey(s.name).includes(typed)).slice(0, 5);
@@ -237,7 +242,7 @@ function recordForm(root, d, done) {
   function build(id) {
     const r = { id, type: d.type, date: d.date, memo: d.memo.trim(), photos: d.photos.map((p) => p.id), createdAt: old?.createdAt ?? Date.now(), updatedAt: Date.now() };
     if (d.type === 'note') return r;
-    r.account = d.account.trim() || '기본 계좌'; r.stock = C.resolveStock(d.stock);
+    r.account = C.sameAccount(d.account, accounts()); r.stock = C.resolveStock(d.stock);
     // 이미 쓰던 종목이면 처음 적은 표기를 그대로 쓴다 (띄어쓰기·대소문자 차이 방지)
     if (us()) { r.cur = 'USD'; r.fx = num('fx'); }
     if (!old) r.stock = stockList().find((s) => s.key === keyOf(r))?.name || r.stock;
@@ -265,6 +270,7 @@ function recordForm(root, d, done) {
   });
   form.addEventListener('click', (e) => {
     const b = e.target.closest('button[type=button]'); if (!b) return;
+    if (b.dataset.findacc != null) { chooseAccounts({ one: true }).then((a) => { if (a == null || !form.isConnected) return; d.account = a; inp('account').value = a; hints(); }); return; }
     if (b.dataset.cur) { d.cur = b.dataset.cur; d.curSet = true; }
     if (b.dataset.type) { d.type = b.dataset.type; recordForm(root, d, done); $(`[data-type=${d.type}]`, root).focus(); return; }
     if (b.dataset.c) { d.cur = b.dataset.c; d.curSet = false; }
@@ -388,14 +394,55 @@ function backupInfo() {
   return { text: `마지막 백업: ${dateText(ymd)} (${days <= 0 ? '오늘' : days + '일 전'})`, warn: days >= 30 && fresh > 0, fresh };
 }
 
-/* ---------- 계좌 고르기 (요약·통계 공용) ---------- */
-let pickedAcc = ''; // 빈 값이면 전체. 앱을 새로 열면 늘 전체부터 보여 준다.
-const pickedTrades = () => trades().filter((r) => !pickedAcc || r.account === pickedAcc);
-/** 계좌가 둘 이상일 때만 나온다. 없어진 계좌가 골라져 있으면 전체로 돌린다. */
+/* ---------- 계좌 고르기 (보는 화면 공용) ---------- */
+let pickedAccs = []; // 비어 있으면 전체. 앱을 새로 열면 늘 전체부터 보여 준다.
+const pickedTrades = () => trades().filter((r) => !pickedAccs.length || pickedAccs.includes(r.account));
+const sortedAccounts = () => accounts().sort((a, b) => a.localeCompare(b, 'ko'));
+/** 계좌가 둘 이상일 때만 나온다. 없어진 계좌는 고른 것에서 뺀다. */
 function accPicker() {
-  const list = accounts().sort((a, b) => a.localeCompare(b, 'ko'));
-  if (!list.includes(pickedAcc) || list.length < 2) pickedAcc = '';
-  return list.length < 2 ? '' : `<div class="chips accs" role="group" aria-label="계좌 고르기">${['', ...list].map((a) => `<button class="chip" data-act="acc" data-v="${esc(a)}" aria-pressed="${a === pickedAcc}">${esc(a || '전체 계좌')}</button>`).join('')}</div>`;
+  const list = accounts(); pickedAccs = pickedAccs.filter((a) => list.includes(a));
+  if (list.length < 2) { pickedAccs = []; return ''; }
+  return `<div class="accbar"><button class="btn" data-act="accs"><span class="small">보는 계좌</span><b>${esc(C.accountsText(pickedAccs, list))}</b><u>바꾸기</u></button>${pickedAccs.length ? `<button class="chip" data-act="acc-all">전체 계좌 보기</button>` : ''}</div>`;
+}
+function setPicked(list) {
+  pickedAccs = list.length === accounts().length ? [] : list;
+  // 한 계좌만 보고 있으면 새로 적는 거래도 그 계좌로 시작한다. 적던 내용이 있으면 건드리지 않는다.
+  if (pickedAccs.length === 1 && logDraft && !['stock', 'qty', 'price'].some((k) => logDraft[k].trim())) logDraft.account = pickedAccs[0];
+  filter.limit = 40; render(); scrollTo(0, 0);
+}
+/** 계좌 찾기 창. one이면 하나를 골라 이름을, 아니면 고른 이름 목록을 돌려준다. 그냥 닫으면 null. */
+function chooseAccounts({ one = false, chosen = [], title = '계좌 고르기' } = {}) {
+  const el = $('#picker'), all = sortedAccounts(), on = new Set(chosen); let q = '', touched = false, answer = null;
+  el.innerHTML = `<div class="head"><h2>${esc(title)}</h2><button class="btn" data-x>닫기</button></div>
+    <label class="field">이름이나 증권사로 찾기<input type="search" placeholder="예: 박채원, 키움" autocomplete="off"></label>
+    <p class="small soft" role="status" data-n></p><div data-list></div><div class="foot" data-foot></div>`;
+  const close = (v) => { answer = v; el.close(); };
+  const found = () => all.filter((a) => C.finds(a, q));
+  function paint() {
+    const hit = found(), groups = new Map(); for (const a of hit) { const o = C.ownerOf(a); groups.set(o, [...(groups.get(o) || []), a]); }
+    $('[data-n]', el).textContent = q.trim() ? `${hit.length}개 찾음` : `계좌 ${all.length}개`;
+    $('[data-list]', el).innerHTML = hit.length ? [...groups].map(([o, list]) => `<div class="accgroup">${list.length > 1 ? `<div class="grouphead"><b>${esc(o)}</b>${one ? '' : `<button type="button" class="chip" data-group="${esc(o)}">${list.every((a) => on.has(a)) ? `${list.length}개 빼기` : `${list.length}개 모두`}</button>`}</div>` : ''}
+      ${list.map((a) => (one ? `<button type="button" class="accrow" data-one="${esc(a)}">${esc(a)}</button>` : `<label class="accrow"><input type="checkbox" value="${esc(a)}" ${on.has(a) ? 'checked' : ''}><span>${esc(a)}</span></label>`)).join('')}</div>`).join('') : '<p class="empty">찾는 계좌가 없어요.</p>';
+    foot();
+  }
+  function foot() {
+    if (one) return;
+    const hit = found(), b = [], typed = q.trim() && hit.length;
+    if (typed) b.push(['found', `찾은 ${hit.length}개만 보기`]);
+    if (on.size) b[touched || !typed ? 'unshift' : 'push'](['on', `고른 ${on.size}개 보기`]);
+    if (!typed) b.push(['all', '전체 계좌 보기']);
+    $('[data-foot]', el).innerHTML = b.map(([k, t], i) => `<button type="button" class="btn ${i ? '' : 'main'}" data-go="${k}">${t}</button>`).join('');
+  }
+  $('input', el).oninput = (e) => { q = e.target.value; paint(); };
+  $('[data-list]', el).onchange = (e) => { touched = true; if (e.target.checked) on.add(e.target.value); else on.delete(e.target.value); const y = el.scrollTop; paint(); el.scrollTop = y; $(`input[value="${CSS.escape(e.target.value)}"]`, el)?.focus({ preventScroll: true }); };
+  el.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.x != null) close(null);
+    else if (b.dataset.one != null) close(b.dataset.one);
+    else if (b.dataset.group != null) { const g = found().filter((a) => C.ownerOf(a) === b.dataset.group), full = g.every((a) => on.has(a)); g.forEach((a) => (full ? on.delete(a) : on.add(a))); touched = true; paint(); } else if (b.dataset.go) close(b.dataset.go === 'all' ? [] : b.dataset.go === 'found' ? found() : all.filter((a) => on.has(a)));
+  };
+  paint(); el.showModal(); el.scrollTop = 0;
+  return new Promise((ok) => { el.onclose = (e) => { if (e.target === el) { el.innerHTML = ''; ok(answer); } }; });
 }
 
 /* ---------- ① 요약 ---------- */
@@ -416,7 +463,7 @@ function home() {
     ${card('누적 배당금', won(t.div), withUsd(t.usdDiv, C.usd(t.usdDiv)))}
   </dl>
   <div class="btns"><a class="btn main" href="#/log">+ 매수/매도 적기</a><button class="btn" data-act="new-div">+ 배당 적기</button></div>
-  <h2>${pickedAcc ? esc(pickedAcc) + ' ' : ''}최근 기록</h2>
+  <h2>최근 기록</h2>
   ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없어요.</p>'}
   <h2>백업</h2>
   <div class="notice ${b.warn ? 'warn' : ''}"><p><b>${b.text}</b>${b.fresh ? `<br>백업하지 않은 기록이 ${b.fresh}건 있어요.` : ''}</p>
@@ -425,18 +472,18 @@ function home() {
 
 /* ---------- ② 매매일지 ---------- */
 let logDraft = null;
-const filter = { q: '', stock: '', account: '', type: '', asc: false, limit: 40 };
+const filter = { q: '', stock: '', type: '', asc: false, limit: 40 };
 function log() {
   logDraft ||= keptDraft() || blankDraft('buy');
   const mine = logDraft;
   mine.keep = () => { if (logDraft === mine) keepDraft(mine); };
   if (logDraft.dateAuto) logDraft.date = today();
   const sel = (k, label, opts) => `<label class="field">${label}<select data-f="${k}"><option value="">전체</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${filter[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-  if (filter.stock && !stockList().some((s) => s.key === filter.stock)) filter.stock = '';
-  if (filter.account && !accounts().includes(filter.account)) filter.account = '';
+  const picker = accPicker(), held = new Set(pickedTrades().map(keyOf)), stocksHere = stockList().filter((s) => held.has(s.key));
+  if (filter.stock && !held.has(filter.stock)) filter.stock = '';
   view.innerHTML = `<a class="btn wide" style="margin-bottom:1rem" href="#/scan">증권사 캡처로 적기</a><div data-form></div><h2>거래 내역</h2>
-    ${trades().length ? `<div class="filters"><label class="field full">찾기<input type="search" data-f="q" value="${esc(filter.q)}" placeholder="종목, 계좌, 메모"></label>
-    ${sel('stock', '종목', stockList().map((s) => [s.key, s.name]))}${sel('account', '계좌', accounts().map((a) => [a, a]))}${sel('type', '구분', [['buy', '매수'], ['sell', '매도'], ['div', '배당']])}</div>` : ''}
+    ${picker}${trades().length ? `<div class="filters"><label class="field full">찾기<input type="search" data-f="q" value="${esc(filter.q)}" placeholder="종목, 계좌, 메모"></label>
+    ${sel('stock', '종목', stocksHere.map((s) => [s.key, s.name]))}${sel('type', '구분', [['buy', '매수'], ['sell', '매도'], ['div', '배당']])}</div>` : ''}
     <div data-list></div>`;
   recordForm($('[data-form]', view), logDraft, (r, undo) => {
     dropDraft();
@@ -448,9 +495,9 @@ function log() {
   logList();
 }
 function logList() {
-  const res = compute(), q = filter.q.trim().toLowerCase();
-  const hit = trades().filter((r) => (!filter.stock || keyOf(r) === filter.stock) && (!filter.account || r.account === filter.account)
-    && (!filter.type || r.type === filter.type) && (!q || [r.stock, r.account, r.memo].join('\n').toLowerCase().includes(q))).sort(byDate);
+  const res = compute(), q = filter.q.trim();
+  const hit = pickedTrades().filter((r) => (!filter.stock || keyOf(r) === filter.stock)
+    && (!filter.type || r.type === filter.type) && (!q || [r.stock, r.account, r.memo].some((t) => C.finds(t || '', q)))).sort(byDate);
   if (filter.asc) hit.reverse();
   let day = '', html = '';
   for (const r of hit.slice(0, filter.limit)) {
@@ -472,17 +519,17 @@ function stockKV(s) {
 }
 const rateText = (s) => (s.rate == null ? '<span class="small soft">수익률 —</span>' : `<span class="num ${tone(Math.round(s.rate * 1e4))}">${pct(s.rate)}</span>`);
 function stocks() {
-  const list = [...compute().stocks.values()].sort((a, b) => (b.qty > 0) - (a.qty > 0) || b.valueK - a.valueK || (a.lastDate < b.lastDate ? 1 : -1));
-  view.innerHTML = list.length ? `<ul>${list.map((s) => `<li><a class="stock" style="text-decoration:none;color:inherit" href="#/stock/${encodeURIComponent(s.key)}"><h2><span>${esc(s.name)} ›</span>${rateText(s)}</h2>${stockKV(s)}</a></li>`).join('')}</ul>`
-    : '<p class="empty">아직 적은 기록이 없어요.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>';
+  const picker = accPicker(), list = [...compute(pickedTrades()).stocks.values()].sort((a, b) => (b.qty > 0) - (a.qty > 0) || b.valueK - a.valueK || (a.lastDate < b.lastDate ? 1 : -1));
+  view.innerHTML = picker + (list.length ? `<ul>${list.map((s) => `<li><a class="stock" style="text-decoration:none;color:inherit" href="#/stock/${encodeURIComponent(s.key)}"><h2><span>${esc(s.name)} ›</span>${rateText(s)}</h2>${stockKV(s)}</a></li>`).join('')}</ul>`
+    : '<p class="empty">아직 적은 기록이 없어요.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>');
 }
 function stock(key) {
-  const res = compute(), s = res.stocks.get(key);
+  const picker = accPicker(), res = compute(pickedTrades()), s = res.stocks.get(key);
   if (!s) { location.replace('#/stocks'); return; }
-  const mine = trades().filter((r) => keyOf(r) === key).sort(byDate);
+  const mine = pickedTrades().filter((r) => keyOf(r) === key).sort(byDate);
   const acc = [...s.accounts].filter(([, p]) => p.qty > 0);
   const pics = mine.flatMap((r) => r.photos.map((p) => [r.id, p]));
-  view.innerHTML = `<div class="stock"><h2><span>수익률</span>${s.rate == null ? "—" : rateText(s)}</h2>${isUsd(s) && s.rateK != null ? `<p class="small soft">원화 기준 <b class="${tone(s.rateK)}">${pct(s.rateK)}</b></p>` : ''}${stockKV(s)}</div>
+  view.innerHTML = `${picker}<div class="stock"><h2><span>수익률</span>${s.rate == null ? "—" : rateText(s)}</h2>${isUsd(s) && s.rateK != null ? `<p class="small soft">원화 기준 <b class="${tone(s.rateK)}">${pct(s.rateK)}</b></p>` : ''}${stockKV(s)}</div>
     ${s.qty > 0 ? `<h2>현재가</h2><form class="set" data-price><label class="field">지금 한 주 가격 (${isUsd(s) ? '달러' : '원'})<input data-num name="price" inputmode="decimal" value="${s.price == null ? '' : commas(String(s.price))}" placeholder="0"></label>${isUsd(s) ? `<label class="field">지금 환율 (원)<input data-num name="fx" inputmode="decimal" value="${commas(String(S.state.usdRate?.rate ?? lastFx() ?? ''))}"></label>` : ''}
       ${s.price != null ? `<p>${s.priceDate ? dateText(s.priceDate) + '에 적음 · ' : ''}평가금 <b>${cash(s.value, s.cur)}</b> · 평가손익 <b>${moneyOf(s.unrealized ?? 0, s.cur)}</b>${isUsd(s) ? `<br>원화로 <b>${won(s.valueK)}</b> · <b>${money(s.unrealizedK ?? 0)}</b>` : ''}</p>` : ''}
       <button class="btn">현재가 저장</button></form>` : ''}
@@ -570,7 +617,7 @@ function box(tab = 'cal') {
   ({ notes: boxNotes, backup: boxBackup }[tab] || boxCal)($('[data-box]', view));
 }
 function boxCal(el) {
-  const [y, m] = cal.ym.split('-').map(Number), divs = S.state.records.filter((r) => r.type === 'div');
+  const [y, m] = cal.ym.split('-').map(Number), picker = accPicker(), divs = pickedTrades().filter((r) => r.type === 'div');
   const inMonth = divs.filter((r) => r.date.startsWith(cal.ym)), sum = (a) => a.reduce((t, r) => t + C.divWon(r), 0);
   const day = (d) => `${cal.ym}-${String(d).padStart(2, '0')}`, first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
   const list = (cal.day ? inMonth.filter((r) => r.date === cal.day) : inMonth).sort(byDate);
@@ -579,7 +626,7 @@ function boxCal(el) {
     const d = day(i + 1), a = sum(inMonth.filter((r) => r.date === d));
     return `<button data-act="day" data-v="${d}" aria-pressed="${cal.day === d}" class="${d === today() ? 'today' : ''}" aria-label="${m}월 ${i + 1}일${a ? ` 배당 ${won(a)}` : ''}"><span>${i + 1}</span>${a ? `<em>${C.dayWon(a)}</em>` : ''}</button>`;
   });
-  el.innerHTML = `<div class="step"><button data-act="month" data-v="-1" aria-label="이전 달">‹</button><strong>${y}년 ${m}월</strong><button data-act="month" data-v="1" aria-label="다음 달" ${cal.ym >= today().slice(0, 7) ? 'disabled' : ''}>›</button></div>
+  el.innerHTML = `${picker}<div class="step"><button data-act="month" data-v="-1" aria-label="이전 달">‹</button><strong>${y}년 ${m}월</strong><button data-act="month" data-v="1" aria-label="다음 달" ${cal.ym >= today().slice(0, 7) ? 'disabled' : ''}>›</button></div>
     <div class="cal">${[...'일월화수목금토'].map((w) => `<div class="w">${w}</div>`).join('')}${'<div class="x"></div>'.repeat(first)}${cells.join('')}</div>
     <dl class="totals"><div class="card"><dt>${m}월 배당</dt><dd>${big(sum(inMonth))}</dd></div><div class="card"><dt>${y}년 배당 합계</dt><dd>${big(sum(divs.filter((r) => r.date.startsWith(y + '-'))))}</dd></div></dl>
     <h2>${cal.day ? dateText(cal.day) : `${m}월`} 입금 내역</h2>
@@ -601,12 +648,34 @@ function boxBackup(el) {
       ${shareable() ? '<button class="btn wide" data-act="share-json">카톡·메일로 백업 보내기</button>' : ''}
       <button class="btn wide" data-act="save-csv">엑셀용 표 저장 (CSV)</button></section>
     <section class="set"><h2>불러오기</h2><label class="btn wide file">파일 확인·불러오기<input type="file" data-import></label></section>
+    ${accounts().length ? `<section class="set"><h2>계좌 이름 바꾸기</h2><p>「박채원 키움」처럼 이름과 증권사를 띄어 적으면 이름으로 찾기 쉬워요.</p><form data-rename style="display:grid;gap:.9rem"><button type="button" class="btn" data-which>바꿀 계좌 고르기</button><label class="field" hidden>새 이름<input name="to" maxlength="40" autocomplete="off"></label><button class="btn main" hidden>이름 바꾸기</button></form></section>` : ''}
     <section class="set"><h2>수수료·세금</h2><label class="switch"><span>손익에서 수수료·세금 빼기</span><input type="checkbox" role="switch" data-fee ${s.feeOn ? 'checked' : ''}></label>
       ${s.feeOn ? `
       <form data-rates class="filters" style="margin:0"><label class="field">수수료율 (%)<input inputmode="decimal" name="feeRate" value="${s.feeRate}"></label><label class="field">매도 세율 (%)<input inputmode="decimal" name="taxRate" value="${s.taxRate}"></label><label class="field">미국 수수료율 (%)<input inputmode="decimal" name="usFeeRate" value="${s.usFeeRate}"></label><button class="btn full">비율 저장</button></form>
 ` : ''}</section>`;
   const set = (settings) => { try { S.commit({ settings: { ...S.state.settings, ...settings } }); return true; } catch (x) { tell('저장하지 못했어요', x.message); return false; } };
   $('[data-fee]', el).onchange = (e) => { set({ feeOn: e.target.checked }); render(); $('[data-fee]').focus({ preventScroll: true }); };
+  const rn = $('[data-rename]', el);
+  if (rn) {
+    let from = null;
+    $('[data-which]', rn).onclick = async () => {
+      const a = await chooseAccounts({ one: true, title: '바꿀 계좌' }); if (a == null || !rn.isConnected) return;
+      from = a; $('[data-which]', rn).textContent = a; rn.to.value = a; $$('[hidden]', rn).forEach((x) => { x.hidden = false; }); rn.to.focus();
+    };
+    rn.onsubmit = async (e) => {
+      e.preventDefault(); if (from == null) return;
+      const to = rn.to.value.trim().replace(/\s+/g, ' ');
+      if (!to) { tell('새 이름을 적어 주세요', '예: 박채원 키움'); return; }
+      if (to === from) { tell('이름이 그대로예요', '새 이름을 적어 주세요.'); return; }
+      const same = trades().filter((r) => r.account === from).length, join = accounts().includes(to);
+      if (!(await ask(join ? '두 계좌를 합칠까요?' : '계좌 이름을 바꿀까요?', `「${from}」의 기록 ${same}건을 「${to}」(으)로 바꿔요.${join ? '\n이미 있는 계좌라서 두 계좌의 기록이 합쳐지고, 평균단가도 합쳐서 계산돼요.' : ''}`, [[true, join ? '합치기' : '바꾸기', 'main'], [false, '그만두기']]))) return;
+      try {
+        const undo = change(S.state.records.map((r) => (r.account === from ? { ...r, account: to, updatedAt: Date.now() } : r)), S.state.lastAccount === from ? { lastAccount: to } : {});
+        pickedAccs = []; if (logDraft?.account === from) logDraft.account = to;
+        render(); toast(`${same}건의 계좌 이름을 바꿨어요.`, undo);
+      } catch (x) { tell('바꾸지 못했어요', x.message); }
+    };
+  }
   const f = $('[data-rates]', el);
   if (f) f.onsubmit = (e) => {
     e.preventDefault();
@@ -679,7 +748,7 @@ function help() {
   show('');
 }
 
-const scan = () => scanPage(view, { $, $$, esc, commas, numberInput, accounts, stockList, lastFx, dateText, ask, tell, toast, change, okWithShortage, showPicture });
+const scan = () => scanPage(view, { $, $$, esc, commas, numberInput, accounts, stockList, lastFx, dateText, ask, tell, toast, change, okWithShortage, showPicture, accountHints, chooseAccounts });
 const titles = { scan: '캡처 읽기', help: '도움말', home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
 const applySize = () => { document.documentElement.dataset.size = S.state.settings.fontSize; };
 function route() {
@@ -708,7 +777,8 @@ const acts = {
   photo: (b) => openViewer(b.dataset.id, b.dataset.p),
   sort: () => { filter.asc = !filter.asc; logList(); },
   more: () => { filter.limit += 40; logList(); },
-  acc: (b) => { pickedAcc = b.dataset.v; render(); },
+  accs: async () => { const v = await chooseAccounts({ chosen: pickedAccs }); if (v) setPicked(v); },
+  'acc-all': () => setPicked([]),
   mode: (b) => { stat.mode = b.dataset.v; render(); },
   year: (b) => { stat.year += +b.dataset.v; render(); },
   month: (b) => { const [y, m] = cal.ym.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.v, 1); cal.ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; cal.day = null; render(); },

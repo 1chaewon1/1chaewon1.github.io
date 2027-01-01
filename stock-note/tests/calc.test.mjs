@@ -130,3 +130,16 @@ test('배당만 적은 종목은 판 종목과 구분', () => {
 test('달력 칸 금액', () => {
   assert.deepEqual([50000, 9990000, 9999000, 12345678, 99900000, 123456789].map(c.dayWon), ['5만', '999만', '1천만', '1.2천만', '1억', '1.2억']);
 });
+
+test('계좌 찾기: 치는 중이거나 첫소리만 쳐도 나옴', () => {
+  const all = ['박채원 키움', '박채원 한투 연금', '박지훈 키움', '김민지 토스'], f = (q) => all.filter((a) => c.finds(a, q)).length;
+  assert.deepEqual(['박', '박ㅊ', '박채', '박챙', '박채우', '박채원', 'ㅂㅊㅇ', '키움', '박채 키움', '박채원키움', '이', ''].map(f), [3, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0, 4]);
+});
+
+test('계좌 이름', () => {
+  const all = ['박채원 키움', '박채원 한투', '김민지 토스'];
+  assert.equal(c.sameAccount(' 박채원키움 ', all), '박채원 키움');
+  assert.equal(c.sameAccount('', all), '기본 계좌');
+  assert.equal(c.sameAccount('새 계좌', all), '새 계좌');
+  assert.deepEqual([[], [all[0]], all.slice(0, 2), all.slice(1)].map((p) => c.accountsText(p, all)), ['전체 계좌 3개', '박채원 키움', '박채원 계좌 2개', '박채원·김민지 계좌 2개']);
+});
