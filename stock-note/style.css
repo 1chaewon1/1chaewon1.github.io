@@ -107,6 +107,15 @@ li+li>.row{border-top:1px solid var(--rule)}
 .file input{position:absolute;opacity:0;width:1px;height:1px}
 .file:focus-within{outline:3px solid var(--green);outline-offset:2px}
 
+.when{border-bottom:1.5px solid var(--rule)}
+.when>summary::after{content:"바꾸기";margin-left:auto;text-decoration:underline;padding-left:1rem;white-space:nowrap}
+.when[open]>summary::after{content:"접기"}
+.when .line:last-of-type{border-bottom-color:var(--hair)}
+.seg.cur{margin:.7rem 0 .3rem;border-width:1.5px}
+.seg.cur button{min-height:48px}
+.line .unit>span{white-space:nowrap}
+.row .r .small{display:block;font-weight:600}
+
 /* 찾기 */
 .field{display:grid;gap:.2rem;font-weight:600}
 .field input,.field select{width:100%;min-width:0;min-height:54px;border:1.5px solid #7E9186;border-radius:8px;background:var(--sheet);padding:.3rem .7rem;font-weight:500}

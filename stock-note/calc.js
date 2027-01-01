@@ -14,8 +14,15 @@ const KNOWN_CODES = {
   '086520': '에코프로', '090430': '아모레퍼시픽', '259960': '크래프톤', '323410': '카카오뱅크',
 };
 
+const KNOWN_US = {
+  AAPL: '애플', TSLA: '테슬라', NVDA: '엔비디아', MSFT: '마이크로소프트', GOOGL: '알파벳', AMZN: '아마존', META: '메타',
+  NFLX: '넷플릭스', AMD: 'AMD', INTC: '인텔', KO: '코카콜라', PEP: '펩시코', JNJ: '존슨앤드존슨', PLTR: '팔란티어', AVGO: '브로드컴',
+  SPY: 'SPY', VOO: 'VOO', IVV: 'IVV', QQQ: 'QQQ', QQQM: 'QQQM', SCHD: 'SCHD', JEPI: 'JEPI', JEPQ: 'JEPQ', TQQQ: 'TQQQ', SOXL: 'SOXL', SOXX: 'SOXX', DIA: 'DIA', VTI: 'VTI', TLT: 'TLT',
+};
+const US_NAMES = new Set(Object.values(KNOWN_US));
+
 export const TYPE_NAME = { buy: '매수', sell: '매도', div: '배당', note: '노트' };
-export const DEFAULT_SETTINGS = { feeOn: false, feeRate: 0.015, taxRate: 0.2, fontSize: 'normal' };
+export const DEFAULT_SETTINGS = { feeOn: false, feeRate: 0.015, taxRate: 0.2, usFeeRate: 0.25, fontSize: 'normal' };
 
 /* ---------- 형식 ---------- */
 const r6 = (n) => Math.round(n * 1e6) / 1e6;
@@ -26,6 +33,13 @@ export const signedWon = (n) => {
   const v = Math.round(n);
   return (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v)) + '원';
 };
+const usdAbs = (n) => '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cents = (n) => Math.round(n * 100) / 100 || 0;
+export const usd = (n) => (cents(n) < 0 ? '−' : '') + usdAbs(cents(n));
+export const signedUsd = (n) => (cents(n) > 0 ? '+' : '') + usd(n);
+/** 통화에 맞춰 '원' 또는 '$'로 적는다 */
+export const cash = (n, cur) => (cur === 'USD' ? usd(n) : won(n));
+export const signedCash = (n, cur) => (cur === 'USD' ? signedUsd(n) : signedWon(n));
 export const qtyText = (n) => fmt(n, 6) + '주';
 export const pct = (r) => {
   const v = Math.round(r * 10000) / 100;
@@ -49,7 +63,7 @@ export function shortWon(n) {
 }
 
 export function parseNum(v) {
-  const s = String(v ?? '').replace(/[,\s원주₩]/g, '').replace('−', '-');
+  const s = String(v ?? '').replace(/[,\s원주₩$]/g, '').replace('−', '-');
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   return Number(s);
 }
@@ -71,26 +85,34 @@ export function today(offset = 0) {
 
 export function resolveStock(input) {
   const s = String(input ?? '').trim().replace(/\s+/g, ' ');
-  return KNOWN_CODES[s.replace(/^A(?=\d{6}$)/i, '')] || s;
+  return KNOWN_CODES[s.replace(/^A(?=\d{6}$)/i, '')] || (Object.hasOwn(KNOWN_US, s.toUpperCase()) ? KNOWN_US[s.toUpperCase()] : s);
 }
-export const stockKey = (name) => String(name).replace(/\s+/g, '').toLowerCase();
+export const isKnownUs = (input) => US_NAMES.has(resolveStock(input));
+export const stockKey = (name, cur) => String(name).replace(/\s+/g, '').toLowerCase() + (cur === 'USD' ? '|usd' : '');
+export const keyOf = (r) => stockKey(r.stock, r.cur);
 
 /* ---------- 계산 ---------- */
+// 모든 금액은 거래 통화(원 또는 달러)로 계산하고, 이름 끝이 K인 값은 거래한 날 환율로 바꾼 원화다.
+export const isUsd = (r) => r.cur === 'USD';
+const fxOf = (r) => (isUsd(r) ? r.fx : 1);
+const roundCur = (n, r) => (isUsd(r) ? Math.round(r6(n * 100)) / 100 : Math.round(n));
+export const divWon = (r) => Math.round(r.amount * fxOf(r));
+
 export function autoFee(rec, settings) {
-  const amount = rec.qty * rec.price;
+  const amount = rec.qty * rec.price, us = isUsd(rec);
   return {
-    fee: rec.fee ?? Math.floor(r6(amount * settings.feeRate / 100)),
-    tax: rec.type === 'sell' ? rec.tax ?? Math.floor(r6(amount * settings.taxRate / 100)) : 0,
+    fee: rec.fee ?? (us ? Math.floor(r6(amount * settings.usFeeRate)) / 100 : Math.floor(r6(amount * settings.feeRate / 100))),
+    tax: rec.type === 'sell' ? rec.tax ?? (us ? 0 : Math.floor(r6(amount * settings.taxRate / 100))) : 0,
   };
 }
 
-const newPos = () => ({ qty: 0, cost: 0, fees: 0, bought: 0, realized: 0, div: 0 });
+const newPos = () => ({ qty: 0, cost: 0, fees: 0, bought: 0, realized: 0, div: 0, costK: 0, feesK: 0, boughtK: 0, realizedK: 0, divK: 0 });
 
 /**
  * 전체 기록을 날짜순으로 훑어 종목·계좌별 이동평균 단가와 실현손익을 낸다.
  * 평균단가는 증권사처럼 계좌별로 따로 계산하고, 종목 합계는 계좌를 더한 값이다.
  */
-export function compute(records, settings = DEFAULT_SETTINGS, prices = {}) {
+export function compute(records, settings = DEFAULT_SETTINGS, prices = {}, usdRate = null) {
   const stocks = new Map();
   const results = new Map(); // 매도 기록 id → 결과
   const sells = [];
@@ -100,13 +122,13 @@ export function compute(records, settings = DEFAULT_SETTINGS, prices = {}) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
 
   for (const r of ordered) {
-    const key = stockKey(r.stock);
-    if (!stocks.has(key)) stocks.set(key, { key, name: r.stock, accounts: new Map(), lastDate: r.date });
+    const key = keyOf(r);
+    if (!stocks.has(key)) stocks.set(key, { key, name: r.stock, cur: isUsd(r) ? 'USD' : 'KRW', accounts: new Map(), lastDate: r.date });
     const s = stocks.get(key);
     s.lastDate = r.date;
     if (!s.accounts.has(r.account)) s.accounts.set(r.account, newPos());
     const pos = s.accounts.get(r.account);
-    if (r.type === 'div') { pos.div += r.amount; continue; }
+    if (r.type === 'div') { pos.div += r.amount; pos.divK += divWon(r); continue; }
     const gk = JSON.stringify([key, r.account]);
     if (!groups.has(gk)) groups.set(gk, { pos, key, queue: [] });
     groups.get(gk).queue.push(r);
@@ -119,51 +141,59 @@ export function compute(records, settings = DEFAULT_SETTINGS, prices = {}) {
       let i = 0;
       while (i < queue.length && queue[i].date === day && queue[i].type === 'sell' && queue[i].qty > pos.qty) i++;
       if (i >= queue.length || queue[i].date !== day) i = 0;
-      const r = queue.splice(i, 1)[0];
+      const r = queue.splice(i, 1)[0], fx = fxOf(r);
       const { fee, tax } = settings.feeOn ? autoFee(r, settings) : { fee: 0, tax: 0 };
 
       if (r.type === 'buy') {
         const amount = r.qty * r.price;
         pos.qty = r6(pos.qty + r.qty);
-        pos.cost += amount;
-        pos.fees += fee;
-        pos.bought += amount;
+        pos.cost += amount; pos.costK += amount * fx;
+        pos.fees += fee; pos.feesK += fee * fx;
+        pos.bought += amount; pos.boughtK += amount * fx;
         continue;
       }
       const known = Math.min(r.qty, pos.qty);
-      const res = { id: r.id, key, date: r.date, stock: r.stock, excess: r6(r.qty - known), profit: null, rate: null, avg: null };
+      const res = { id: r.id, key, date: r.date, stock: r.stock, cur: isUsd(r) ? 'USD' : 'KRW', excess: r6(r.qty - known), profit: null, profitK: null, rate: null, avg: null };
       if (known > 0) {
-        const part = known === pos.qty ? 1 : known / pos.qty;
+        const all = known === pos.qty, part = all ? 1 : known / pos.qty;
         const cost = pos.cost * part, buyFee = pos.fees * part;
         res.avg = pos.cost / pos.qty;
         // 매수 기록이 없는 수량은 원가를 알 수 없어 손익에서 뺀다.
-        res.profit = Math.round(known * r.price - cost - buyFee - (fee + tax) * (known / r.qty));
+        const got = known * r.price - (fee + tax) * (known / r.qty);
+        res.profit = roundCur(got - cost - buyFee, r);
+        res.profitK = Math.round(got * fx - (pos.costK + pos.feesK) * part);
         res.rate = cost + buyFee > 0 ? res.profit / (cost + buyFee) : null;
         pos.qty = r6(pos.qty - known);
-        pos.cost = pos.qty === 0 ? 0 : pos.cost - cost;
-        pos.fees = pos.qty === 0 ? 0 : pos.fees - buyFee;
-        pos.realized += res.profit;
+        for (const f of ['cost', 'fees', 'costK', 'feesK']) pos[f] = all ? 0 : pos[f] * (1 - part);
+        pos.realized += res.profit; pos.realizedK += res.profitK;
       }
       results.set(r.id, res);
       sells.push(res);
     }
   }
 
-  const total = { cost: 0, value: 0, realized: 0, div: 0, priced: 0, holding: 0 };
+  const total = { cost: 0, value: 0, realized: 0, div: 0, priced: 0, holding: 0, usdCost: 0, usdRealized: 0, usdDiv: 0 };
   for (const s of stocks.values()) {
+    const us = isUsd(s);
     Object.assign(s, newPos());
     for (const p of s.accounts.values()) for (const f of Object.keys(newPos())) s[f] += p[f];
     s.qty = r6(s.qty);
     s.avg = s.qty > 0 ? s.cost / s.qty : null;
     s.price = prices[s.key]?.price ?? null;
     s.priceDate = prices[s.key]?.date ?? null;
-    s.value = s.qty * (s.price ?? s.avg ?? 0);
-    s.unrealized = s.qty > 0 && s.price != null ? s.value - s.cost : null;
-    const hasResult = s.unrealized != null || s.div > 0 || sells.some((x) => x.key === s.key && x.profit != null);
+    const priced = s.qty > 0 && s.price != null && (!us || usdRate > 0);
+    s.value = priced ? s.qty * s.price : s.cost;
+    s.valueK = priced ? s.value * (us ? usdRate : 1) : s.costK;
+    s.unrealized = priced ? s.value - s.cost : null;
+    s.unrealizedK = priced ? s.valueK - s.costK : null;
+    const hasResult = priced || s.div > 0 || sells.some((x) => x.key === s.key && x.profit != null);
     s.rate = hasResult && s.bought > 0 ? (s.realized + s.div + (s.unrealized ?? 0)) / s.bought : null;
-    total.cost += s.cost; total.value += s.value; total.realized += s.realized; total.div += s.div;
-    if (s.qty > 0) { total.holding++; if (s.price != null) total.priced++; }
+    s.rateK = hasResult && s.boughtK > 0 ? (s.realizedK + s.divK + (s.unrealizedK ?? 0)) / s.boughtK : null;
+    total.cost += s.costK; total.value += s.valueK; total.realized += s.realizedK; total.div += s.divK;
+    if (us) { total.usdCost += s.cost; total.usdRealized += s.realized; total.usdDiv += s.div; }
+    if (s.qty > 0) { total.holding++; if (priced) total.priced++; }
   }
+  for (const s of stocks.values()) s.weight = s.qty > 0 && total.value > 0 ? s.valueK / total.value : null;
   return { stocks, results, sells, total };
 }
 
@@ -183,14 +213,14 @@ export function periodStats(records, result, mode, year, now = today()) {
   const inRange = [];
   for (const s of result.sells) {
     const i = idx.get(s.date.slice(0, len));
-    if (i == null || s.profit == null) continue;
-    realized[i] += s.profit; inRange.push(s);
+    if (i == null || s.profitK == null) continue;
+    realized[i] += s.profitK; inRange.push(s);
   }
-  for (const d of divs) { const i = idx.get(d.date.slice(0, len)); if (i != null) dividend[i] += d.amount; }
+  for (const d of divs) { const i = idx.get(d.date.slice(0, len)); if (i != null) dividend[i] += divWon(d); }
   let sum = 0;
   const cumulative = realized.map((v, i) => { sum += v; return keys[i] > now.slice(0, len) ? null : sum; });
-  const wins = inRange.filter((s) => s.profit > 0), losses = inRange.filter((s) => s.profit < 0);
-  const pick = (a, f) => a.reduce((m, s) => (!m || f(s.profit, m.profit) ? s : m), null);
+  const wins = inRange.filter((s) => s.profitK > 0), losses = inRange.filter((s) => s.profitK < 0);
+  const pick = (a, f) => a.reduce((m, s) => (!m || f(s.profitK, m.profitK) ? s : m), null);
   return {
     keys, realized, dividend, cumulative,
     count: inRange.length, wins: wins.length, losses: losses.length,
@@ -201,14 +231,14 @@ export function periodStats(records, result, mode, year, now = today()) {
 }
 
 /* ---------- 파일 ---------- */
-const CSV_HEAD = ['날짜', '구분', '계좌', '종목', '수량', '단가', '금액', '수수료', '세금', '메모', '기록번호'];
+const CSV_HEAD = ['날짜', '구분', '계좌', '종목', '수량', '단가', '금액', '통화', '환율', '수수료', '세금', '메모', '기록번호'];
 
 export function toCSV(records) {
   const q = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const rows = records.filter((r) => r.type !== 'note')
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
     .map((r) => [r.date, TYPE_NAME[r.type], r.account, r.stock, r.qty ?? '', r.price ?? '',
-      r.type === 'div' ? r.amount : r6(r.qty * r.price), r.fee ?? '', r.tax ?? '', r.memo || '', r.id]);
+      r.type === 'div' ? r.amount : r6(r.qty * r.price), isUsd(r) ? 'USD' : 'KRW', r.fx ?? '', r.fee ?? '', r.tax ?? '', r.memo || '', r.id]);
   return '\ufeff' + [CSV_HEAD, ...rows].map((r) => r.map((v) => q(String(v))).join(',')).join('\r\n') + '\r\n';
 }
 
@@ -237,7 +267,7 @@ export function fromCSV(text, makeId, now = Date.now()) {
   const c = {
     date: col('날짜', '일자', '거래일', '거래일자'), type: col('구분', '거래구분'), account: col('계좌', '계좌명'),
     stock: col('종목', '종목명', '종목코드'), qty: col('수량', '거래수량'), price: col('단가', '거래단가', '가격'),
-    amount: col('금액', '배당금', '거래금액'), fee: col('수수료'), tax: col('세금'), memo: col('메모'), id: col('기록번호'),
+    amount: col('금액', '배당금', '거래금액'), cur: col('통화', '통화코드'), fx: col('환율', '적용환율'), fee: col('수수료'), tax: col('세금'), memo: col('메모'), id: col('기록번호'),
   };
   if (c.date < 0 || c.type < 0 || c.stock < 0) throw new Error('첫 줄에 날짜·구분·종목 칸이 있어야 합니다.');
   const records = [], errors = [];
@@ -248,6 +278,7 @@ export function fromCSV(text, makeId, now = Date.now()) {
       id: get('id') || makeId(), type, date: parseDate(get('date')), account: get('account') || '기본 계좌',
       stock: resolveStock(get('stock')), memo: get('memo'), photos: [], createdAt: now + i, updatedAt: now,
     };
+    if (/USD|달러|\$/i.test(get('cur'))) { rec.cur = 'USD'; rec.fx = parseNum(get('fx')); }
     if (type === 'div') rec.amount = parseNum(get('amount'));
     else {
       rec.qty = parseNum(get('qty')); rec.price = parseNum(get('price'));
@@ -266,6 +297,8 @@ export function invalidReason(r) {
   if (r.type === 'note') return null;
   if (typeof r.stock !== 'string' || !r.stock) return '종목이 비어 있습니다';
   const pos = (v) => Number.isFinite(v) && v > 0;
+  if (r.cur != null && r.cur !== 'USD') return '통화를 알 수 없습니다';
+  if (isUsd(r) && !pos(r.fx)) return '달러 거래의 환율이 비어 있습니다';
   if (r.type === 'div') return pos(r.amount) ? null : '배당금이 올바르지 않습니다';
   if (!pos(r.qty)) return '수량이 올바르지 않습니다';
   if (!Number.isFinite(r.price) || r.price < 0) return '단가가 올바르지 않습니다';
@@ -282,6 +315,7 @@ export function cleanRecord(r, now = Date.now()) {
   };
   if (r.type === 'note') return o;
   o.account = String(r.account || '기본 계좌'); o.stock = r.stock;
+  if (isUsd(r)) { o.cur = 'USD'; o.fx = r.fx; }
   for (const f of r.type === 'div' ? ['amount'] : ['qty', 'price', 'fee', 'tax']) if (r[f] != null) o[f] = r[f];
   return o;
 }

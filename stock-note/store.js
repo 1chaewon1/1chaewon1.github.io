@@ -2,7 +2,7 @@
 import { DEFAULT_SETTINGS, invalidReason, cleanRecord, parseDate } from './calc.js';
 
 const KEY = 'stock-note-v1';
-const blank = () => ({ records: [], prices: {}, settings: { ...DEFAULT_SETTINGS }, lastBackup: null, lastAccount: '' });
+const blank = () => ({ records: [], prices: {}, usdRate: null, settings: { ...DEFAULT_SETTINGS }, lastBackup: null, lastAccount: '' });
 
 export let state = load();
 
@@ -27,8 +27,9 @@ function sanitize(d) {
   return {
     records: d.records.filter((r) => !invalidReason(r)).map((r) => cleanRecord(r)),
     prices: { ...prices },
+    usdRate: d.usdRate && Number.isFinite(d.usdRate.rate) && d.usdRate.rate > 0 ? { rate: d.usdRate.rate, date: parseDate(d.usdRate.date) } : null,
     settings: {
-      feeOn: s.feeOn === true, feeRate: rate(s.feeRate, DEFAULT_SETTINGS.feeRate), taxRate: rate(s.taxRate, DEFAULT_SETTINGS.taxRate),
+      feeOn: s.feeOn === true, feeRate: rate(s.feeRate, DEFAULT_SETTINGS.feeRate), taxRate: rate(s.taxRate, DEFAULT_SETTINGS.taxRate), usFeeRate: rate(s.usFeeRate, DEFAULT_SETTINGS.usFeeRate),
       fontSize: ['normal', 'large', 'xlarge'].includes(s.fontSize) ? s.fontSize : 'normal',
     },
     lastBackup: Number(d.lastBackup) || null,
@@ -116,12 +117,12 @@ export function readBackup(text) {
 export async function restore(b, mode) {
   if (b.photos.length) await putPhotos(b.photos);
   if (mode === 'replace') {
-    commit({ records: b.records, prices: b.prices, settings: b.settings, lastBackup: b.exportedAt, lastAccount: b.lastAccount });
+    commit({ records: b.records, prices: b.prices, usdRate: b.usdRate, settings: b.settings, lastBackup: b.exportedAt, lastAccount: b.lastAccount });
   } else {
     // 같은 기록은 더 나중에 고친 쪽을 남긴다.
     const m = new Map(state.records.map((r) => [r.id, r]));
     for (const r of b.records) if (!m.has(r.id) || m.get(r.id).updatedAt < r.updatedAt) m.set(r.id, r);
-    commit({ records: [...m.values()], prices: { ...b.prices, ...state.prices } });
+    commit({ records: [...m.values()], prices: { ...b.prices, ...state.prices }, usdRate: state.usdRate || b.usdRate });
   }
   await dropUnusedPhotos();
 }

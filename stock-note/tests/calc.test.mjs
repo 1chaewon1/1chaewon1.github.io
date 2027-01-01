@@ -72,6 +72,31 @@ test('엑셀에서 고친 CSV와 잘못된 줄', () => {
   assert.equal(records[0].date, '2026-01-05'); assert.equal(records[0].stock, '삼성전자'); assert.equal(records[0].qty, 1000);
   assert.deepEqual(errors.map((e) => e.line), [3]);
 });
+const u = (type, date, qty, price, fx, o = {}) => t(type, date, qty, price, { stock: '애플', cur: 'USD', fx, ...o });
+test('달러 거래: 달러 손익과 환율 차이를 넣은 원화 손익', () => {
+  const rs = [u('buy', '2026-01-02', 10, 200, 1300), u('sell', '2026-02-02', 4, 210.5, 1400), u('div', '2026-03-02', undefined, undefined, 1400, { amount: 2.5 })];
+  const r = c.compute(rs), s = r.stocks.get('애플|usd');
+  assert.equal(s.avg, 200); assert.equal(s.realized, 42); assert.equal(s.realizedK, 4 * 210.5 * 1400 - 4 * 200 * 1300);
+  assert.equal(s.divK, 3500); assert.equal(r.total.cost, 6 * 200 * 1300); assert.equal(r.total.usdCost, 1200);
+  assert.equal(c.periodStats(rs, r, 'month', 2026, '2026-04-15').realized[1], s.realizedK);
+  const p = c.compute(rs, S, { '애플|usd': { price: 250 } }, 1450);
+  assert.equal(p.total.value, 6 * 250 * 1450);
+});
+test('달러로 손해여도 환율로 원화 이익이 될 수 있음', () => {
+  const s = c.compute([u('buy', '2026-01-02', 1, 100, 1200), u('sell', '2026-02-02', 1, 99, 1400)]).sells[0];
+  assert.equal(s.profit, -1); assert.equal(s.profitK, 18600);
+});
+test('같은 이름이라도 원화·달러 종목은 섞지 않음', () => {
+  assert.equal(c.compute([t('buy', '2026-01-02', 1, 100, { stock: 'X' }), u('buy', '2026-01-02', 1, 100, 1300, { stock: 'X' })]).stocks.size, 2);
+});
+test('미국 수수료와 CSV 왕복, 환율 없는 달러 거래는 거절', () => {
+  const rs = [u('buy', '2026-01-02', 10, 200, 1300), u('sell', '2026-02-02', 10, 210, 1300)];
+  assert.equal(c.compute(rs, { ...S, feeOn: true }).sells[0].profit, 100 - 5 - 5.25);
+  const { records } = c.fromCSV(c.toCSV(rs), () => 'x');
+  assert.equal(records[1].cur, 'USD'); assert.equal(records[1].fx, 1300);
+  assert.match(c.fromCSV('날짜,구분,종목,수량,단가,통화\n2026-01-05,매수,AAPL,1,1,USD', () => 'x').errors[0].why, /환율/);
+  assert.equal(c.resolveStock('aapl'), '애플'); assert.equal(c.isKnownUs('schd'), true); assert.equal(c.signedUsd(-1.5), '−$1.50');
+});
 test('금액 표기', () => {
   assert.equal(c.hangulWon(123456000), '1억 2,345만 6,000원'); assert.equal(c.shortWon(36100), '3.6만');
   assert.equal(c.signedWon(-500), '−500원'); assert.equal(c.signedWon(-0.2), '0원'); assert.equal(c.parseNum('abc'), null); assert.equal(c.parseNum(''), null);
