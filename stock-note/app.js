@@ -1,5 +1,6 @@
 import * as C from './calc.js';
 import * as S from './store.js';
+import { findHelp } from './help.js';
 
 const { won, signedWon, cash, signedCash, keyOf, isUsd, qtyText, pct, hangulWon, shortWon, today } = C;
 const $ = (q, el = document) => el.querySelector(q);
@@ -103,16 +104,16 @@ function recordForm(root, d, done) {
     <div class="under chips"><button type="button" class="chip" data-day="0">오늘</button><button type="button" class="chip" data-day="-1">어제</button></div>`;
   root.innerHTML = `<form class="page" novalidate>
     ${trade ? `<div class="seg" role="group" aria-label="구분"><button type="button" data-type="buy" aria-pressed="${d.type === 'buy'}">매수 (샀음)</button><button type="button" data-type="sell" aria-pressed="${d.type === 'sell'}">매도 (팔았음)</button></div>` : ''}
-    ${d.type === 'note' ? when : `<details class="when" ${d.id || d.date !== today() || d.type === 'div' || d.open ? 'open' : ''}><summary><span data-when></span></summary>${when}${line('account', '계좌명', '예: 키움 (비워도 됨)')}<div class="under chips" data-acc></div></details>
+    ${d.type === 'note' ? when : `<details class="when" ${d.id || d.date !== today() || d.type === 'div' || d.open ? 'open' : ''}><summary><span data-when></span></summary>${when}${line('account', '계좌명', '예: 키움')}<div class="under chips" data-acc></div></details>
       ${line('stock', '종목명', '이름 또는 코드')}<div class="under" data-stk></div>
       <div class="seg cur" role="group" aria-label="통화"><button type="button" data-cur="KRW">원 (국내)</button><button type="button" data-cur="USD">달러 (미국)</button></div>`}
     ${trade ? line('qty', '수량', '0', '주') + '<div class="under" data-hold></div>' + line('price', '단가', '0', '$') : ''}
     ${d.type === 'div' ? line('amount', '입금액', '들어온 금액', '$') : ''}
     ${d.type === 'note' ? '' : `<div data-fx>${line('fx', '환율', '1달러에 몇 원', '원')}<div class="under small soft" data-fxnote></div></div>`}
     ${fees ? line('fee', '수수료', '', '$') + (d.type === 'sell' ? line('tax', '세금', '', '$') : '') : ''}
-    ${line('memo', '메모', d.type === 'note' ? '어떤 노트인지 (선택)' : '한 줄 메모 (선택)')}
+    ${line('memo', '메모', d.type === 'note' ? '제목' : '한 줄 메모')}
     <div class="pics"></div>
-    <label class="btn wide file">${d.type === 'note' ? '사진 찍기·고르기' : '노트 사진 붙이기 (선택)'}<input type="file" accept="image/*" multiple></label>
+    <label class="btn wide file">${d.type === 'note' ? '사진 찍기·고르기' : '노트 사진 붙이기'}<input type="file" accept="image/*" multiple></label>
     ${d.type === 'note' ? '<div style="height:14px"></div>' : '<div class="sum"><span>합계</span><output></output><span class="small soft" data-read></span></div>'}
     <div class="err" role="alert" hidden></div>
     <button class="btn main wide">${d.id ? '고친 내용 저장' : d.type === 'note' ? '보관함에 넣기' : '노트에 적기'}</button>
@@ -137,7 +138,7 @@ function recordForm(root, d, done) {
     if (d.type !== 'note') {
       if (us() && !d.fx && !d.fxTouched) { const f = lastFx(); if (f) { d.fx = commas(String(f)); d.fxAuto = true; inp('fx').value = d.fx; } }
       $('[data-fx]', form).hidden = !us();
-      $('[data-fxnote]', form).textContent = d.fxAuto ? '지난번에 적은 환율입니다. 거래한 날의 환율로 고쳐 주세요.' : '거래한 날의 환율을 적으면 원화 손익도 계산합니다.';
+      $('[data-fxnote]', form).textContent = d.fxAuto ? '지난번 환율' : '';
       $$('[data-cur]', form).forEach((b) => b.setAttribute('aria-pressed', b.dataset.cur === d.cur));
       $$('[data-unit=""]', form).forEach((u) => { u.textContent = us() ? '달러' : '원'; });
       $('[data-when]', form).textContent = `${d.date === today() ? '오늘' : C.parseDate(d.date) ? dateText(d.date) : '날짜 없음'} · ${d.account.trim() || '기본 계좌'}`;
@@ -252,7 +253,7 @@ async function okWithShortage(records) {
   const before = compute().results;
   const bad = compute(records).sells.find((s) => s.excess > (before.get(s.id)?.excess || 0));
   if (!bad) return true;
-  return ask('매수 기록이 모자랍니다', `${dateText(bad.date)} ${bad.stock} 매도 중 ${qtyText(bad.excess)}는 같은 계좌의 매수 기록이 없습니다.\n\n그대로 저장하면 그 수량은 손익 계산에서 빠집니다. 나중에 매수 기록을 적으면 자동으로 다시 계산됩니다.`,
+  return ask('매수 기록이 모자랍니다', `${dateText(bad.date)} ${bad.stock} 매도 중 ${qtyText(bad.excess)}는 같은 계좌의 매수 기록이 없어 손익에서 빠집니다.`,
     [[false, '돌아가서 확인하기', 'main'], [true, '그대로 저장하기']]);
 }
 
@@ -269,7 +270,7 @@ function openSheet(rec, type) {
   $('[data-x]', sheet).onclick = () => sheet.close();
   if (rec) $('[data-del]', sheet).onclick = async () => {
     const what = rec.type === 'note' ? '노트 사진' : `${rec.stock} ${name} 기록`;
-    if (!(await ask('정말 지울까요?', `${dateText(rec.date)} ${what}을 지웁니다.${rec.photos.length && rec.type !== 'note' ? '\n붙인 사진도 함께 지워집니다.' : ''}\n지운 뒤에는 되돌릴 수 없습니다.`, [[false, '지우지 않기', 'main'], [true, '지우기', 'danger']]))) return;
+    if (!(await ask('정말 지울까요?', `${dateText(rec.date)} ${what}을 지웁니다.${rec.photos.length && rec.type !== 'note' ? ' 붙인 사진도 지워집니다.' : ''} 되돌릴 수 없습니다.`, [[false, '지우지 않기', 'main'], [true, '지우기', 'danger']]))) return;
     const records = S.state.records.filter((r) => r.id !== rec.id);
     if (!(await okWithShortage(records))) return;
     try { S.commit({ records }); } catch (x) { await tell('지우지 못했습니다', x.message); return; }
@@ -302,17 +303,17 @@ function home() {
   const res = compute(), t = res.total, b = backupInfo();
   const recent = trades().sort(byDate).slice(0, 3);
   const est = t.priced > 0;
-  const card = (label, value, note) => `<div class="card"><dt>${label}</dt><dd><div class="big num" style="--n:${len(value)}">${value}</div><div class="small soft">${note}</div></dd></div>`;
-  const withUsd = (v, text) => (trades().some(isUsd) && v ? ` · 달러 ${text} 포함` : '');
+  const card = (label, value, note) => `<div class="card"><dt>${label}</dt><dd><div class="big num" style="--n:${len(value)}">${value}</div>${note ? `<div class="small soft">${note}</div>` : ''}</dd></div>`;
+  const withUsd = (v, text) => (trades().some(isUsd) && v ? `달러 ${text} 포함` : '');
   view.innerHTML = `<dl class="cards">
-    ${card('총투자금', won(t.cost), '지금 가진 주식을 산 금액' + withUsd(t.usdCost, C.usd(t.usdCost)))}
-    ${card(est ? '추정 평가금' : '기록 기준 잔고', won(t.value), est ? `현재가를 적은 ${t.priced}종목 반영 (보유 ${t.holding}종목)` : '종목 화면에서 현재가를 적으면 평가금이 나옵니다')}
-    ${card('실현손익', money(t.realized), '판 주식의 이익·손실 합계' + withUsd(t.usdRealized, C.signedUsd(t.usdRealized)))}
-    ${card('누적 배당금', won(t.div), '지금까지 입금된 배당' + withUsd(t.usdDiv, C.usd(t.usdDiv)))}
+    ${card('총투자금', won(t.cost), withUsd(t.usdCost, C.usd(t.usdCost)))}
+    ${card(est ? '추정 평가금' : '기록 기준 잔고', won(t.value), est && t.priced < t.holding ? `보유 ${t.holding}종목 중 ${t.priced}종목만 현재가 반영` : '')}
+    ${card('실현손익', money(t.realized), withUsd(t.usdRealized, C.signedUsd(t.usdRealized)))}
+    ${card('누적 배당금', won(t.div), withUsd(t.usdDiv, C.usd(t.usdDiv)))}
   </dl>
   <div class="btns"><a class="btn main" href="#/log">+ 매수/매도 적기</a><button class="btn" data-act="new-div">+ 배당 적기</button></div>
   <h2>최근 기록</h2>
-  ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없습니다. 위의 「매수/매도 적기」를 눌러 첫 거래를 적어 보세요.</p>'}
+  ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없습니다.</p>'}
   <h2>백업</h2>
   <div class="notice ${b.warn ? 'warn' : ''}"><p><b>${b.text}</b>${b.fresh ? `<br>백업하지 않은 기록이 ${b.fresh}건 있습니다.` : ''}</p>
   <a class="btn" href="#/box/backup">백업하러 가기</a></div>`;
@@ -349,7 +350,7 @@ function logList() {
     if (r.date !== day) { html += `${day ? '</ul>' : ''}<p class="day">${dateText(r.date)} (${weekday(r.date)})</p><ul>`; day = r.date; }
     html += row(r, res);
   }
-  $('[data-list]', view).innerHTML = !trades().length ? '<p class="empty">위 칸을 채우고 「노트에 적기」를 누르면 여기에 쌓입니다.</p>'
+  $('[data-list]', view).innerHTML = !trades().length ? '<p class="empty">아직 적은 기록이 없습니다.</p>'
     : `<div class="chips" style="align-items:center;justify-content:space-between;margin-bottom:.8rem"><b role="status">${hit.length}건</b><button class="chip" data-act="sort">${filter.asc ? '오래된 날짜부터' : '최근 날짜부터'} ⇅</button></div>
       ${hit.length ? `<div class="list">${html}</ul></div>` : '<p class="empty">조건에 맞는 기록이 없습니다.</p>'}
       ${hit.length > filter.limit ? '<button class="btn wide" style="margin-top:14px" data-act="more">더 보기</button>' : ''}`;
@@ -365,9 +366,8 @@ function stockKV(s) {
 const rateText = (s) => (s.rate == null ? '<span class="small soft">수익률 —</span>' : `<span class="num ${tone(Math.round(s.rate * 1e4))}">${pct(s.rate)}</span>`);
 function stocks() {
   const list = [...compute().stocks.values()].sort((a, b) => (b.qty > 0) - (a.qty > 0) || b.valueK - a.valueK || (a.lastDate < b.lastDate ? 1 : -1));
-  view.innerHTML = list.length ? `<ul>${list.map((s) => `<li><a class="stock" style="text-decoration:none;color:inherit" href="#/stock/${encodeURIComponent(s.key)}"><h2><span>${esc(s.name)} ›</span>${rateText(s)}</h2>${stockKV(s)}</a></li>`).join('')}</ul>
-    <details><summary>수익률은 이렇게 계산합니다</summary><p>(실현손익 + 누적 배당 + 평가손익) ÷ 누적 매수금액입니다. 평가손익은 종목 화면에서 현재가를 적었을 때만 더합니다. 달러 종목의 수익률은 달러 기준이고, 원화 기준 수익률은 종목을 누르면 나옵니다.</p></details>`
-    : '<p class="empty">매매일지나 배당을 적으면 종목별 성적표가 만들어집니다.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>';
+  view.innerHTML = list.length ? `<ul>${list.map((s) => `<li><a class="stock" style="text-decoration:none;color:inherit" href="#/stock/${encodeURIComponent(s.key)}"><h2><span>${esc(s.name)} ›</span>${rateText(s)}</h2>${stockKV(s)}</a></li>`).join('')}</ul>`
+    : '<p class="empty">아직 적은 기록이 없습니다.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>';
 }
 function stock(key) {
   const res = compute(), s = res.stocks.get(key);
@@ -375,9 +375,9 @@ function stock(key) {
   const mine = trades().filter((r) => keyOf(r) === key).sort(byDate);
   const acc = [...s.accounts].filter(([, p]) => p.qty > 0);
   const pics = mine.flatMap((r) => r.photos.map((p) => [r.id, p]));
-  view.innerHTML = `<div class="stock"><h2><span>수익률</span>${s.rate == null ? "—" : rateText(s)}</h2>${isUsd(s) && s.rateK != null ? `<p class="small soft">달러 기준입니다. 환율까지 넣은 원화 기준은 <b class="${tone(s.rateK)}">${pct(s.rateK)}</b></p>` : ''}${stockKV(s)}</div>
-    ${s.qty > 0 ? `<h2>현재가</h2><form class="set" data-price><label class="field">지금 한 주 가격 (${isUsd(s) ? '달러' : '원'})<input data-num name="price" inputmode="decimal" value="${s.price == null ? '' : commas(String(s.price))}" placeholder="시세를 보고 직접 적기"></label>${isUsd(s) ? `<label class="field">지금 환율 (1달러에 몇 원)<input data-num name="fx" inputmode="decimal" value="${commas(String(S.state.usdRate?.rate ?? lastFx() ?? ''))}"></label>` : ''}
-      ${s.price != null ? `<p>${s.priceDate ? dateText(s.priceDate) + '에 적음 · ' : ''}평가금 <b>${cash(s.value, s.cur)}</b> · 평가손익 <b>${moneyOf(s.unrealized ?? 0, s.cur)}</b>${isUsd(s) ? `<br>원화로 <b>${won(s.valueK)}</b> · <b>${money(s.unrealizedK ?? 0)}</b>` : ''}</p>` : '<p class="soft">적어 두면 평가금과 수익률에 반영됩니다. 비우고 저장하면 지워집니다.</p>'}
+  view.innerHTML = `<div class="stock"><h2><span>수익률</span>${s.rate == null ? "—" : rateText(s)}</h2>${isUsd(s) && s.rateK != null ? `<p class="small soft">원화 기준 <b class="${tone(s.rateK)}">${pct(s.rateK)}</b></p>` : ''}${stockKV(s)}</div>
+    ${s.qty > 0 ? `<h2>현재가</h2><form class="set" data-price><label class="field">지금 한 주 가격 (${isUsd(s) ? '달러' : '원'})<input data-num name="price" inputmode="decimal" value="${s.price == null ? '' : commas(String(s.price))}" placeholder="0"></label>${isUsd(s) ? `<label class="field">지금 환율 (원)<input data-num name="fx" inputmode="decimal" value="${commas(String(S.state.usdRate?.rate ?? lastFx() ?? ''))}"></label>` : ''}
+      ${s.price != null ? `<p>${s.priceDate ? dateText(s.priceDate) + '에 적음 · ' : ''}평가금 <b>${cash(s.value, s.cur)}</b> · 평가손익 <b>${moneyOf(s.unrealized ?? 0, s.cur)}</b>${isUsd(s) ? `<br>원화로 <b>${won(s.valueK)}</b> · <b>${money(s.unrealizedK ?? 0)}</b>` : ''}</p>` : ''}
       <button class="btn">현재가 저장</button></form>` : ''}
     ${acc.length > 1 ? `<h2>계좌별 보유</h2><div class="set"><dl class="kv">${acc.map(([a, p]) => `<div><dt>${esc(a)}</dt><dd>${qtyText(p.qty)}<span class="small">평균 ${cash(p.cost / p.qty, s.cur)}</span></dd></div>`).join('')}</dl></div>` : ''}
     ${pics.length ? `<h2>노트 사진</h2><div class="pics">${pics.map(([r, p]) => `<button class="thumb" data-act="photo" data-id="${esc(r)}" data-p="${esc(p)}"><img data-photo="${esc(p)}" alt="노트 사진 크게 보기"></button>`).join('')}</div>` : ''}
@@ -409,8 +409,7 @@ function stats() {
   const skipped = res.sells.filter((s) => s.excess > 0).length;
   view.innerHTML = `<div class="seg" role="group" aria-label="기간"><button data-act="mode" data-v="month" aria-pressed="${month}">월별</button><button data-act="mode" data-v="year" aria-pressed="${!month}">연별</button></div>
     ${month ? `<div class="step"><button data-act="year" data-v="-1" aria-label="이전 해" ${stat.year <= first ? 'disabled' : ''}>‹</button><strong>${stat.year}년</strong><button data-act="year" data-v="1" aria-label="다음 해" ${stat.year >= now ? 'disabled' : ''}>›</button></div>` : ''}
-    <p class="soft" style="margin-top:1rem">그래프의 막대나 점을 누르면 금액이 나옵니다.${recs.some(isUsd) ? ' 달러 거래는 적어 둔 환율로 바꾼 원화 금액입니다.' : ''}</p>
-    <div class="chart" id="c1"><h2>실현손익</h2></div><div class="chart" id="c2"><h2>배당금</h2></div><div class="chart" id="c3"><h2>누적 손익 추이</h2><p class="small soft">${month ? `${stat.year}년 1월부터` : '첫 기록부터'} 실현손익을 더해 온 금액</p></div>
+    <div class="chart" id="c1"><h2>실현손익</h2></div><div class="chart" id="c2"><h2>배당금</h2></div><div class="chart" id="c3"><h2>누적 손익 추이</h2></div>
     <h2>요약</h2><div class="set"><dl class="kv">
       <div><dt>실현손익 합계</dt><dd>${money(p.realizedSum)}</dd></div><div><dt>배당금 합계</dt><dd>${won(p.dividendSum)}</dd></div>
       <div><dt>승률</dt><dd>${p.winRate == null ? '—' : `${C.fmt(p.winRate * 100, 1)}%<span class="small">매도 ${p.count}번 중 이익 ${p.wins}번 · 손실 ${p.losses}번</span>`}</dd></div>
@@ -420,9 +419,9 @@ function stats() {
       ${p.keys.map((k, i) => `<tr><th scope="row">${name(k)}</th><td>${money(p.realized[i])}</td><td>${won(p.dividend[i])}</td><td>${p.cumulative[i] == null ? '—' : money(p.cumulative[i])}</td></tr>`).join('')}</tbody></table></div></details>`;
   const tick = (k) => (month ? String(+k.slice(5)) : p.keys.length > 6 ? `’${k.slice(2)}` : k);
   const base = { keys: p.keys, name, tick };
-  chart($('#c1'), { ...base, values: p.realized, color: (v) => (v < 0 ? 'var(--down)' : 'var(--up)'), signed: true, none: '이 기간에는 판 기록이 없습니다.' });
-  chart($('#c2'), { ...base, values: p.dividend, color: () => 'var(--div)', none: '이 기간에는 배당 기록이 없습니다.' });
-  chart($('#c3'), { ...base, values: p.cumulative, line: true, signed: true, none: '이 기간에는 판 기록이 없습니다.' });
+  chart($('#c1'), { ...base, values: p.realized, color: (v) => (v < 0 ? 'var(--down)' : 'var(--up)'), signed: true, none: '기록 없음' });
+  chart($('#c2'), { ...base, values: p.dividend, color: () => 'var(--div)', none: '기록 없음' });
+  chart($('#c3'), { ...base, values: p.cumulative, line: true, signed: true, none: '기록 없음' });
 }
 function chart(host, o) {
   if (!o.values.some((v) => v)) { host.insertAdjacentHTML('beforeend', `<p class="soft">${o.none}</p>`); return; }
@@ -484,22 +483,21 @@ function boxNotes(el) {
   const items = [...S.state.records].sort(byDate).flatMap((r) => r.photos.map((p) => [r, p]));
   el.innerHTML = `<button class="btn main wide" data-act="new-note">+ 노트 사진 넣기</button><h2>모은 사진 ${items.length}장</h2>
     ${items.length ? `<div class="album">${items.map(([r, p]) => `<button data-act="photo" data-id="${esc(r.id)}" data-p="${esc(p)}"><img data-photo="${esc(p)}" alt=""><b>${esc(r.type === 'note' ? r.memo || '노트' : `${r.stock} ${C.TYPE_NAME[r.type]}`)}</b><br><span class="small">${dateText(r.date)}</span></button>`).join('')}</div>`
-    : '<p class="empty">종이 노트를 찍어 넣으면 날짜순으로 모입니다. 매매일지에 붙인 사진도 여기서 함께 볼 수 있습니다.</p>'}`;
+    : '<p class="empty">아직 넣은 사진이 없습니다.</p>'}`;
   hydrate(el);
 }
 function boxBackup(el) {
   const s = S.state.settings, b = backupInfo();
   el.innerHTML = `<section class="set"><h2>글자 크기</h2><div class="seg" role="group" aria-label="글자 크기">${[['normal', '보통'], ['large', '크게'], ['xlarge', '아주 크게']].map(([k, t]) => `<button data-act="size" data-v="${k}" aria-pressed="${s.fontSize === k}">${t}</button>`).join('')}</div></section>
     <section class="set"><h2>백업</h2><p><b>${b.text}</b>${b.fresh ? ` 백업하지 않은 기록 ${b.fresh}건.` : ''}</p>
-      <p>기록은 이 기기에만 저장됩니다. 휴대폰을 바꾸거나 인터넷 기록을 지우면 사라지니, 백업 파일을 따로 보관해 주세요.</p>
-      <button class="btn main wide" data-act="save-json">백업 파일 저장 (사진 포함)</button>
+      <button class="btn main wide" data-act="save-json">백업 파일 저장</button>
       ${shareable() ? '<button class="btn wide" data-act="share-json">카톡·메일로 백업 보내기</button>' : ''}
       <button class="btn wide" data-act="save-csv">엑셀용 표 저장 (CSV)</button></section>
-    <section class="set"><h2>불러오기</h2><p>백업 파일이나 엑셀용 표(CSV)를 고르면 <b>백업한 날과 건수를 먼저 보여 드립니다.</b> 확인만 하고 그만둘 수 있습니다.</p><label class="btn wide file">파일 확인·불러오기<input type="file" data-import></label></section>
+    <section class="set"><h2>불러오기</h2><label class="btn wide file">파일 확인·불러오기<input type="file" data-import></label></section>
     <section class="set"><h2>수수료·세금</h2><label class="switch"><span>손익에서 수수료·세금 빼기</span><input type="checkbox" role="switch" data-fee ${s.feeOn ? 'checked' : ''}></label>
-      ${s.feeOn ? `<p>매매일지에 수수료·세금 칸이 생깁니다. 비워 두면 아래 비율로 계산하고, 이전 기록에도 똑같이 적용합니다.</p>
+      ${s.feeOn ? `
       <form data-rates class="filters" style="margin:0"><label class="field">수수료율 (%)<input inputmode="decimal" name="feeRate" value="${s.feeRate}"></label><label class="field">매도 세율 (%)<input inputmode="decimal" name="taxRate" value="${s.taxRate}"></label><label class="field">미국 수수료율 (%)<input inputmode="decimal" name="usFeeRate" value="${s.usFeeRate}"></label><button class="btn full">비율 저장</button></form>
-      <p class="small soft">증권사와 해마다 비율이 다르니 확인해서 고쳐 주세요. 국내 ETF처럼 거래세가 없는 종목은 세금 칸에 0을 적으면 됩니다. 해외주식 양도소득세는 계산하지 않습니다.</p>` : '<p class="soft">지금은 계산에 넣지 않습니다.</p>'}</section>`;
+` : ''}</section>`;
   const set = (settings) => { try { S.commit({ settings: { ...S.state.settings, ...settings } }); return true; } catch (x) { tell('저장하지 못했습니다', x.message); return false; } };
   $('[data-fee]', el).onchange = (e) => { set({ feeOn: e.target.checked }); render(); $('[data-fee]').focus({ preventScroll: true }); };
   const f = $('[data-rates]', el);
@@ -536,8 +534,8 @@ async function importFile(file) {
       let b; try { b = S.readBackup(text); } catch (x) { throw new Error(x instanceof SyntaxError ? '파일이 깨져 있어 읽을 수 없습니다.' : x.message); }
       const last = b.records.reduce((m, r) => (r.date > m ? r.date : m), ''), at = b.exportedAt && new Date(b.exportedAt);
       const head = `${at ? `백업한 날: ${at.getFullYear()}년 ${at.getMonth() + 1}월 ${at.getDate()}일\n` : ''}${last ? `가장 최근 기록: ${dateText(last)}\n` : ''}파일: 기록 ${b.records.length}건, 사진 ${b.photos.length}장\n지금 이 기기: 기록 ${S.state.records.length}건${b.skipped ? `\n\n읽을 수 없는 기록 ${b.skipped}건은 빠집니다.` : ''}`;
-      const how = S.state.records.length ? await ask('백업을 불러올까요?', `${head}\n\n합치기: 지금 기록을 두고, 파일의 기록을 더합니다.\n바꾸기: 지금 기록을 모두 지우고, 파일 내용으로 바꿉니다.`,
-        [['merge', '합치기', 'main'], ['replace', '지금 기록을 지우고 바꾸기', 'danger'], [null, '그만두기']])
+      const how = S.state.records.length ? await ask('백업을 불러올까요?', head,
+        [['merge', '지금 기록에 합치기', 'main'], ['replace', '지금 기록을 지우고 바꾸기', 'danger'], [null, '그만두기']])
         : await ask('백업을 불러올까요?', head, [['replace', '불러오기', 'main'], [null, '그만두기']]);
       if (!how) return;
       await S.restore(b, how); logDraft = null; applySize(); render(); toast('불러왔습니다.');
@@ -559,7 +557,19 @@ async function importFile(file) {
 }
 
 /* ---------- 이동과 누르기 ---------- */
-const titles = { home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
+/* ---------- 도움말 ---------- */
+function help() {
+  view.innerHTML = '<label class="field">도움말 찾기<input type="search" placeholder="예: 환율, 백업, 수익률"></label><div data-help></div>';
+  const show = (q) => {
+    const hit = findHelp(q);
+    $('[data-help]', view).innerHTML = hit.length ? hit.map(([t, body]) => `<details class="help" ${q.trim() && hit.length <= 3 ? 'open' : ''}><summary>${esc(t)}</summary><ul>${body.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>`).join('')
+      : '<p class="empty" role="status" style="margin-top:12px">찾는 내용이 없습니다.</p>';
+  };
+  $('input', view).oninput = (e) => show(e.target.value);
+  show('');
+}
+
+const titles = { help: '도움말', home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
 const applySize = () => { document.documentElement.dataset.size = S.state.settings.fontSize; };
 function route() {
   const [name, arg] = location.hash.slice(2).split('/');
@@ -572,14 +582,15 @@ function render() {
     return;
   }
   const [name, arg] = route(), y = scrollY;
-  ({ home, log, stocks, stock, stats, box })[name](arg);
+  ({ home, log, stocks, stock, stats, box, help })[name](arg);
   $('#title').textContent = name === 'stock' ? compute().stocks.get(arg)?.name ?? '' : titles[name];
-  $('.back').hidden = name !== 'stock';
+  $('.back').hidden = name !== 'stock' && name !== 'help';
+  $('.helplink').hidden = name === 'help';
   $$('.tabs a').forEach((a) => { if (a.hash === '#/' + (name === 'stock' ? 'stocks' : name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   scrollTo(0, y);
 }
 const acts = {
-  back: () => { location.hash = '#/stocks'; },
+  back: () => { if (route()[0] === 'help') { if (moved) history.back(); else location.hash = '#/home'; } else location.hash = '#/stocks'; },
   edit: (b) => { const r = S.state.records.find((x) => x.id === b.dataset.id); if (r) openSheet(r); },
   'new-div': (b) => openSheet(null, { type: 'div', date: b.dataset.date }),
   'new-note': () => openSheet(null, 'note'),
@@ -602,7 +613,9 @@ document.addEventListener('click', (e) => {
   // 다시 그린 뒤에도 키보드 초점을 제자리에 둔다.
   if (!b.isConnected && !$('dialog[open]')) $(again)?.focus({ preventScroll: true });
 });
-addEventListener('hashchange', () => { $$('dialog[open]').forEach((d) => d.close()); render(); scrollTo(0, 0); });
+let moved = false; // 앱 안에서 옮겨 온 적이 있는지 (도움말의 뒤로 가기)
+addEventListener('hashchange', () => {
+  moved = true; $$('dialog[open]').forEach((d) => d.close()); render(); scrollTo(0, 0); });
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; if (route()[0] === 'stats') render(); } });
 S.onOtherTab(() => { applySize(); if (!$('dialog[open]')) render(); });

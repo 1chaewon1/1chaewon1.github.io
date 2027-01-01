@@ -23,6 +23,9 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .top,#view,.tabs{max-width:44rem;margin-inline:auto}
 .top{display:flex;align-items:center;gap:.8rem;padding:calc(.8rem + env(safe-area-inset-top)) 1rem .6rem}
 .back{border:0;background:none;color:var(--green);font-weight:700;min-height:48px;padding:0 .6rem 0 0;white-space:nowrap}
+.helplink{margin-left:auto;display:flex;align-items:center;min-height:48px;padding:0 .2rem 0 .8rem;color:var(--green);font-weight:700;white-space:nowrap}
+.help{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:0 1rem;margin-top:12px}
+.help ul{padding-bottom:1rem;display:grid;gap:.5rem}
 #view{padding:0 1rem calc(8rem + env(safe-area-inset-bottom))}
 #view>:first-child{margin-top:.2rem}
 .soft{color:var(--soft)} .small{font-size:.88rem}
