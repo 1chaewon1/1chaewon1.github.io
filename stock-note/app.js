@@ -1,6 +1,7 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import { findHelp } from './help.js';
+import { scanPage } from './scan.js';
 
 const { won, signedWon, cash, signedCash, keyOf, isUsd, qtyText, pct, hangulWon, shortWon, today } = C;
 const $ = (q, el = document) => el.querySelector(q);
@@ -90,6 +91,15 @@ function openViewer(recId, photoId) {
   $('[data-c]', viewer).onclick = () => viewer.close();
   $('[data-e]', viewer).onclick = () => { viewer.close(); openSheet(r); };
   viewer.showModal(); hydrate(viewer);
+}
+
+/** 기록에 붙지 않은 그림 한 장을 크게 본다. */
+function showPicture(src, title) {
+  viewer.innerHTML = `<p><b>${esc(title)}</b></p><div class="frame"><img class="zoom strip" src="${src}" alt="${esc(title)} 사진"></div><div class="btns"><button class="btn" data-z>화면에 맞추기</button><button class="btn main" data-c>닫기</button></div>`;
+  const img = $('img', viewer), z = $('[data-z]', viewer);
+  img.onclick = z.onclick = () => { z.textContent = img.classList.toggle('zoom') ? '화면에 맞추기' : '크게 보기'; };
+  $('[data-c]', viewer).onclick = () => viewer.close();
+  viewer.showModal();
 }
 
 /* ---------- 숫자 입력: 쉼표를 자동으로 찍고 커서 자리를 지킨다 ---------- */
@@ -424,7 +434,7 @@ function log() {
   const sel = (k, label, opts) => `<label class="field">${label}<select data-f="${k}"><option value="">전체</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${filter[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   if (filter.stock && !stockList().some((s) => s.key === filter.stock)) filter.stock = '';
   if (filter.account && !accounts().includes(filter.account)) filter.account = '';
-  view.innerHTML = `<div data-form></div><h2>거래 내역</h2>
+  view.innerHTML = `<a class="btn wide" style="margin-bottom:1rem" href="#/scan">증권사 캡처로 적기</a><div data-form></div><h2>거래 내역</h2>
     ${trades().length ? `<div class="filters"><label class="field full">찾기<input type="search" data-f="q" value="${esc(filter.q)}" placeholder="종목, 계좌, 메모"></label>
     ${sel('stock', '종목', stockList().map((s) => [s.key, s.name]))}${sel('account', '계좌', accounts().map((a) => [a, a]))}${sel('type', '구분', [['buy', '매수'], ['sell', '매도'], ['div', '배당']])}</div>` : ''}
     <div data-list></div>`;
@@ -669,7 +679,8 @@ function help() {
   show('');
 }
 
-const titles = { help: '도움말', home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
+const scan = () => scanPage(view, { $, $$, esc, commas, numberInput, accounts, stockList, lastFx, dateText, ask, tell, toast, change, okWithShortage, showPicture });
+const titles = { scan: '캡처 읽기', help: '도움말', home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
 const applySize = () => { document.documentElement.dataset.size = S.state.settings.fontSize; };
 function route() {
   const [name, arg] = location.hash.slice(2).split('/');
@@ -682,15 +693,15 @@ function render() {
     return;
   }
   const [name, arg] = route(), y = scrollY;
-  ({ home, log, stocks, stock, stats, box, help })[name](arg);
+  ({ home, log, stocks, stock, stats, box, help, scan })[name](arg);
   $('#title').textContent = name === 'stock' ? compute().stocks.get(arg)?.name ?? '' : titles[name];
-  $('.back').hidden = name !== 'stock' && name !== 'help';
+  $('.back').hidden = !['stock', 'help', 'scan'].includes(name);
   $('.helplink').hidden = name === 'help';
-  $$('.tabs a').forEach((a) => { if (a.hash === '#/' + (name === 'stock' ? 'stocks' : name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $$('.tabs a').forEach((a) => { if (a.hash === '#/' + ({ stock: 'stocks', scan: 'log' }[name] || name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   scrollTo(0, y);
 }
 const acts = {
-  back: () => { if (route()[0] === 'help') { if (moved) history.back(); else location.hash = '#/home'; } else if (history.state?.fromList) history.back(); else location.replace('#/stocks'); },
+  back: () => { const at = route()[0]; if (at === 'help' || at === 'scan') { if (moved) history.back(); else location.hash = at === 'scan' ? '#/log' : '#/home'; } else if (history.state?.fromList) history.back(); else location.replace('#/stocks'); },
   edit: (b) => { const r = S.state.records.find((x) => x.id === b.dataset.id); if (r) openSheet(r); },
   'new-div': (b) => openSheet(null, { type: 'div', date: b.dataset.date }),
   'new-note': () => openSheet(null, 'note'),

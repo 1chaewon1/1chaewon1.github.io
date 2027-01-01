@@ -90,6 +90,8 @@ export function resolveStock(input) {
   const s = String(input ?? '').trim().replace(/\s+/g, ' ');
   return KNOWN_CODES[s.replace(/^A(?=\d{6}$)/i, '')] || (Object.hasOwn(KNOWN_US, s.toUpperCase()) ? KNOWN_US[s.toUpperCase()] : s);
 }
+/** 캡처에서 읽은 종목명을 맞춰 볼 때 쓰는 이름들 */
+export const knownNames = () => [...Object.values(KNOWN_CODES), ...Object.values(KNOWN_US)];
 export const isKnownUs = (input) => US_NAMES.has(resolveStock(input));
 export const stockKey = (name, cur) => String(name).replace(/\s+/g, '').toLowerCase() + (cur === 'USD' ? '|usd' : '');
 export const keyOf = (r) => stockKey(r.stock, r.cur);
@@ -296,6 +298,8 @@ export function fromCSV(text, makeId, now = Date.now()) {
 
 const sameIn = (keys) => (a, b) => keys.every((k) => (a[k] ?? '') === (b[k] ?? ''));
 const sameDeal = (a, b) => keyOf(a) === keyOf(b) && sameIn(['type', 'date', 'account', 'qty', 'price', 'amount', 'fx'])(a, b);
+/** 캡처로 읽은 거래가 이미 적은 거래인지: 환율은 캡처에 없으므로 견주지 않는다 */
+export const sameTrade = (a, b) => keyOf(a) === keyOf(b) && sameIn(['type', 'date', 'account', 'qty', 'price', 'amount'])(a, b);
 const sameAll = sameIn(['type', 'date', 'account', 'stock', 'qty', 'price', 'amount', 'cur', 'fx', 'fee', 'tax', 'memo']);
 /**
  * 표에서 읽은 기록을 지금 기록에 합친다. 기록번호가 없던 줄(noId)은 같은 거래가 이미 있으면 건너뛴다.
