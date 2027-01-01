@@ -66,6 +66,7 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 #picker{min-height:min(36rem,calc(100dvh - 2rem))}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:2px solid var(--green);border-radius:14px;overflow:hidden;background:var(--sheet)}
 .seg button{border:0;background:none;min-height:54px;padding:.2rem .3rem;font-weight:700;color:var(--green)}
+.seg button span{white-space:nowrap} :root[data-size=xlarge] .seg button{padding-inline:0}
 .seg button+button{border-left:2px solid var(--green)}
 .seg button[aria-pressed=true]{background:var(--green);color:#fff}
 .seg :focus-visible{outline-offset:-5px}
@@ -87,11 +88,12 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .list{background:var(--sheet);border-block:1px solid var(--rule);margin-inline:-1rem}
 .row{display:grid;grid-template-columns:1fr auto;gap:.1rem .8rem;width:100%;text-align:left;border:0;background:none;padding:.85rem 1rem;min-height:64px}
 li+li>.row{border-top:1px solid var(--rule)}
+@media (max-width:340px){:root[data-size=xlarge] .row{grid-template-columns:minmax(0,1fr)}}
 .row b{font-size:1.08rem}
 .row .r{text-align:right;font-weight:700;white-space:nowrap}
 .row .memo,.row .note{grid-column:1/-1}
 .row .memo{color:var(--soft)}
-.tag{display:inline-block;border:1.5px solid var(--ink);border-radius:5px;padding:0 .4rem;font-size:.82rem;font-weight:700;margin-right:.35rem;line-height:1.5}
+.tag{display:inline-block;white-space:nowrap;border:1.5px solid var(--ink);border-radius:5px;padding:0 .4rem;font-size:.82rem;font-weight:700;margin-right:.35rem;line-height:1.5}
 .tag.sell{background:var(--ink);color:#fff}
 .tag.div{border-color:var(--div);background:var(--div);color:#fff}
 .day{background:var(--wash);padding:.35rem 1rem;font-weight:700;font-size:.92rem;border-block:1px solid var(--rule)}

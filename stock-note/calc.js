@@ -327,9 +327,14 @@ const sameAll = sameIn(['type', 'date', 'account', 'stock', 'qty', 'price', 'amo
 /**
  * 표에서 읽은 기록을 지금 기록에 합친다. 기록번호가 없던 줄(noId)은 같은 거래가 이미 있으면 건너뛴다.
  * 같은 거래가 파일에 두 번, 지금 기록에 한 번 있으면 한 번만 더한다.
+ * 엑셀에서 줄을 복사하면 기록번호까지 복사된다. 번호가 겹치면 한 줄(내용이 그대로인 줄, 없으면 첫 줄)만 원래 기록으로 보고 나머지는 새 거래로 넣는다.
  */
-export function mergeCSV(current, incoming, noId) {
-  const now = new Map(current.map((r) => [r.id, r])), named = new Set(incoming.filter((r) => !noId.has(r.id)).map((r) => r.id));
+export function mergeCSV(current, incoming, noId, makeId) {
+  const now = new Map(current.map((r) => [r.id, r])), owner = new Map();
+  for (const r of incoming) { const old = now.get(r.id), had = owner.get(r.id); if (!had || (old && !sameAll(old, had) && sameAll(old, r))) owner.set(r.id, r); }
+  noId = new Set(noId);
+  incoming = incoming.map((r) => { if (owner.get(r.id) === r) return r; const id = makeId(); noId.add(id); return { ...r, id }; });
+  const named = new Set(incoming.filter((r) => !noId.has(r.id)).map((r) => r.id));
   const left = current.filter((r) => r.type !== 'note' && !named.has(r.id));
   let added = 0, changed = 0, skipped = 0;
   for (const r of incoming) {

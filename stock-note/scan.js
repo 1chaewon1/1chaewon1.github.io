@@ -57,7 +57,7 @@ export function scanPage(view, h) {
     closeReader();
     if (!items.length) reset({ error: bad[0] || '거래를 찾지 못했어요. 거래내역이나 잔고가 보이는 화면을 캡처해서 다시 골라 주세요.' });
     else { st.phase = 'check'; st.items = items; st.note = bad.join(' '); }
-    redraw(); scrollTo(0, 0);
+    if (location.hash === '#/scan') { redraw(); scrollTo(0, 0); } // 읽는 동안 다른 화면을 보고 있으면 건드리지 않는다
   }
 
   /* ---------- 확인 화면 ---------- */

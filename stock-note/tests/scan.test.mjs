@@ -248,3 +248,19 @@ test('여러 번 읽은 조각으로 이름 맞추기', async () => {
   assert.equal(betterName(['TIGERDIZ S&P500', 'ㅁ 미국 S&P500'], names).stock, 'TIGER 미국S&P500');
   assert.equal(betterName(['TIGER 미국 100', 'TIGER 미국 S&P500'.replace('S&P500', '300')], names).unknown, true);
 });
+
+test('잡티가 ~로 읽혀도 거래를 버리지 않고, 조회 기간은 거래로 보지 않음', () => {
+  const rows = (a) => `${a}\n2026.12.21  카카오  매도  5  41,500  207,500`;
+  for (const a of ['2026.12.28  삼성전자  매수  10 ~~ 70,000  700,000', '2026.12.28 ~  삼성전자  매수  10  70,000  700,000']) {
+    assert.deepEqual(brief(read(rows(a))), ['buy 2026-12-28 삼성전자 10 70000 true', 'sell 2026-12-21 카카오 5 41500 true']);
+  }
+  for (const a of ['2026.12.01 ~ 12.31  매수', '2026.12.01 ~ 2026.12.31', '2026.12.01(화) ~ 오늘  전체', '1개월  ~ 2026.12.31', '20261201 ~ 20261231 매수']) {
+    assert.deepEqual(brief(read(rows(a))), ['sell 2026-12-21 카카오 5 41500 true']);
+  }
+});
+
+test('날짜를 못 읽은 줄에 앞 거래의 날짜를 넣으면 알려 주고, 날짜 머리글이면 알리지 않음', () => {
+  const doubt = (txt) => read(txt).map((t) => [t.date, t.notes.some((n) => /앞 거래의 날짜/.test(n))]);
+  assert.deepEqual(doubt('2026.12.28  삼성전자  매수  10  70,000  700,000\n카카오  매도  5  41,500  207,500'), [['2026-12-28', false], ['2026-12-28', true]]);
+  assert.deepEqual(doubt('2026.12.28\n삼성전자  매수  10  70,000  700,000\n카카오  매도  5  41,500  207,500'), [['2026-12-28', false], ['2026-12-28', false]]);
+});

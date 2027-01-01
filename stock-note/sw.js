@@ -1,6 +1,6 @@
 // 앱 파일을 한 묶음으로 보관해 두고 거기서 연다. 신호가 약하거나 인터넷이 없어도 바로 열린다.
 // 앱 파일을 고치면 아래 번호를 꼭 올린다. 그래야 새 묶음을 받고, 다음에 열 때부터 새 버전이 나온다.
-const CACHE = 'stock-note-app-v6';
+const CACHE = 'stock-note-app-v7';
 // 글자 읽기 도구(약 9MB)는 「캡처로 적기」를 처음 쓸 때 받아 따로 보관한다. ocr 폴더를 바꿀 때만 번호를 올린다.
 const OCR = 'stock-note-ocr-v1';
 const FILES = ['./', 'style.css', 'app.js', 'calc.js', 'store.js', 'help.js', 'scan.js', 'scan-read.js', 'scan-parse.js', 'scan-hold.js', 'scan-names.js', 'fonts/regular.woff2', 'fonts/bold.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];

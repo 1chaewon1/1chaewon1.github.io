@@ -132,7 +132,10 @@ export async function restore(b, mode) {
     // 같은 기록은 더 나중에 고친 쪽을 남긴다.
     const m = new Map(state.records.map((r) => [r.id, r]));
     for (const r of b.records) if (!m.has(r.id) || m.get(r.id).updatedAt < r.updatedAt) m.set(r.id, r);
-    commit({ records: [...m.values()], prices: { ...b.prices, ...state.prices }, usdRate: state.usdRate || b.usdRate });
+    // 현재가와 환율도 더 나중에 적은 쪽을 남긴다. 날짜가 같으면 이 기기의 값을 쓴다.
+    const newer = (mine, theirs) => (mine && !(theirs && (theirs.date || '') > (mine.date || '')) ? mine : theirs);
+    const prices = { ...state.prices }; for (const [k, p] of Object.entries(b.prices)) prices[k] = newer(Object.hasOwn(prices, k) ? prices[k] : null, p);
+    commit({ records: [...m.values()], prices, usdRate: newer(state.usdRate, b.usdRate) });
   }
   // 바뀌기 전 사진은 되돌리기를 위해 두고, 다음에 앱을 열 때 정리한다.
 }

@@ -111,7 +111,12 @@ function commas(s) {
   return i.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+$)/g, ',') + (f == null ? '' : '.' + f);
 }
 function numberInput(el) {
-  el.addEventListener('input', () => {
+  el.addEventListener('input', (e) => {
+    // 쉼표만 지워졌으면 쉼표가 다시 찍혀 제자리걸음이 된다. 지우려던 쪽의 숫자를 하나 지운다.
+    if (/^delete/.test(e.inputType || '') && commas(el.value).length === el.value.length + 1) {
+      const at = el.selectionStart - (e.inputType === 'deleteContentForward' ? 0 : 1);
+      if (at >= 0) { el.value = el.value.slice(0, at) + el.value.slice(at + 1); el.setSelectionRange(at, at); }
+    }
     const after = el.value.slice(el.selectionStart).replace(/[^\d.]/g, '').length;
     el.value = commas(el.value);
     let p = el.value.length, left = after;
@@ -165,7 +170,7 @@ function recordForm(root, d, done) {
   const when = `<div class="line"><label for="${n}date">${d.type === 'div' ? '입금일' : '날짜'}</label><input id="${n}date" type="date" data-k="date" max="${today()}" value="${esc(d.date)}"></div>
     <div class="under chips"><button type="button" class="chip" data-day="0">오늘</button><button type="button" class="chip" data-day="-1">어제</button></div>`;
   root.innerHTML = `<form class="page" novalidate>
-    ${trade ? `<div class="seg" role="group" aria-label="구분"><button type="button" data-type="buy" aria-pressed="${d.type === 'buy'}">매수 (샀음)</button><button type="button" data-type="sell" aria-pressed="${d.type === 'sell'}">매도 (팔았음)</button></div>` : ''}
+    ${trade ? `<div class="seg" role="group" aria-label="구분"><button type="button" data-type="buy" aria-pressed="${d.type === 'buy'}">매수 <span>(샀음)</span></button><button type="button" data-type="sell" aria-pressed="${d.type === 'sell'}">매도 <span>(팔았음)</span></button></div>` : ''}
     ${d.type === 'note' ? when : `<details class="when" ${d.id || d.date !== today() || d.type === 'div' || d.open ? 'open' : ''}><summary><span data-when></span></summary>${when}${line('account', '계좌명', '예: 키움')}<div class="under chips" data-acc></div>${accounts().length > 4 ? '<div class="under"><button type="button" class="chip" data-findacc>계좌 찾아 고르기</button></div>' : ''}</details>
       ${line('stock', '종목명', '이름 또는 코드')}<div class="under" data-stk></div>
       <div class="seg cur" role="group" aria-label="통화"><button type="button" data-cur="KRW">원 (국내)</button><button type="button" data-cur="USD">달러 (미국)</button></div>`}
@@ -664,8 +669,8 @@ function boxBackup(el) {
     };
     rn.onsubmit = async (e) => {
       e.preventDefault(); if (from == null) return;
-      const to = rn.to.value.trim().replace(/\s+/g, ' ');
-      if (!to) { tell('새 이름을 적어 주세요', '예: 박채원 키움'); return; }
+      if (!rn.to.value.trim()) { tell('새 이름을 적어 주세요', '예: 박채원 키움'); return; }
+      const to = C.sameAccount(rn.to.value, accounts().filter((a) => a !== from)); // 띄어쓰기만 다른 계좌가 있으면 그 계좌로 합친다
       if (to === from) { tell('이름이 그대로예요', '새 이름을 적어 주세요.'); return; }
       const same = trades().filter((r) => r.account === from).length, join = accounts().includes(to);
       if (!(await ask(join ? '두 계좌를 합칠까요?' : '계좌 이름을 바꿀까요?', `「${from}」의 기록 ${same}건을 「${to}」(으)로 바꿔요.${join ? '\n이미 있는 계좌라서 두 계좌의 기록이 합쳐지고, 평균단가도 합쳐서 계산돼요.' : ''}`, [[true, join ? '합치기' : '바꾸기', 'main'], [false, '그만두기']]))) return;
@@ -727,7 +732,7 @@ async function importFile(file) {
       return;
     }
     const noId = new Set(), { records, errors } = C.fromCSV(text, () => { const id = S.newId(); noId.add(id); return id; });
-    const { records: merged, added, changed: edited, skipped } = C.mergeCSV(S.state.records, records, noId);
+    const { records: merged, added, changed: edited, skipped } = C.mergeCSV(S.state.records, records, noId, S.newId);
     const bad = errors.length ? `\n\n읽지 못한 줄 ${errors.length}개는 빠져요.\n${errors.slice(0, 5).map((e) => `${e.line}번째 줄: ${e.why}`).join('\n')}` : '';
     if (!added && !edited) { await tell('불러올 새 기록이 없어요', `파일의 내용이 지금 기록과 같아요.${bad}`); return; }
     if (!(await ask('표를 불러올까요?', `새 기록 ${added}건을 더하고, 달라진 기록 ${edited}건을 파일 내용으로 바꿔요.${skipped ? `\n이미 있는 거래 ${skipped}건은 건너뛰어요.` : ''}${bad}`, [[true, '불러오기', 'main'], [false, '그만두기']]))) return;

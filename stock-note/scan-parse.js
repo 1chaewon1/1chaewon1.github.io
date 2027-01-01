@@ -128,13 +128,19 @@ function readCell(cell, names, today) {
   return ev;
 }
 
+/** '2026.12.01 ~ 12.31' 같은 조회 기간인지. 잡티가 '~'로 읽히기도 하므로 날짜에 붙어 있을 때만 보고, 구분과 금액이 함께 있으면 거래로 본다. */
+function isPeriod(text, today) {
+  if (!/\d[.\-/월]\s?\d{1,2}\s?[.일]?\s*(\([월화수목금토일]\))?\s*~|~\s*\d{2,4}\s?[.\-/년월]\s?\d/.test(text) || !findDate(text, today)) return false;
+  return !((BUY.test(text) || SELL.test(text) || DIV.test(text)) && /\d,\d{3}|(?<!\d)(?!20\d{6}(?!\d))\d{5,}/.test(text));
+}
+
 function readLines(lines, names, today) {
   const out = []; let head = [], lastHead = -9;
   lines.forEach((line, n) => {
     const cells = cellsOf(line), text = cells.map((c) => c.text).join('  ');
     if (!cells.length) return;
     // 조회 기간, 매수·매도 고르기 탭은 거래가 아니다.
-    if ((text.match(/20\d\d[.\-/]/g) || []).length > 1 || /~/.test(text) && findDate(text, today)) return;
+    if ((text.match(/20\d\d[.\-/]/g) || []).length > 1 || isPeriod(text, today)) return;
     if (BUY.test(text) && SELL.test(text) && !/\d/.test(text)) return;
     const labels = cells.map((c) => [c, labelAt(c.text.trim())]).filter(([, l]) => l);
     const titles = cells.filter((c) => /일자|체결일|거래일|날짜|종목|구분/.test(c.text));
@@ -172,8 +178,10 @@ function group(lines, lead) {
     for (const e of l.ev) { if (e.k === 'loose') cur.loose.push(e); else if (e.k === 'name') { if (!cur.name || e.rank > cur.name.rank) cur.name = e; } else cur[e.k] ??= e; }
     cur.lines++; cur.text += '\n' + l.text; cur.y1 = Math.max(cur.y1, l.y1);
   }
+  // 날짜가 머리글처럼 따로 나온 것이 아니라 다른 거래의 줄에 있던 것이면, 이 거래의 날짜를 못 읽은 것일 수 있어 알려 준다.
+  const inRow = new Set(lines.filter((l) => l.ev.some((e) => e.k !== 'date')).flatMap((l) => l.ev.filter((e) => e.k === 'date')));
   let date = null;
-  for (const r of recs) { if (r.date) date = r.date; else if (date) { r.date = date; r.borrowed = true; } }
+  for (const r of recs) { if (r.date) date = r.date; else if (date) { r.date = date; r.borrowed = true; r.dateDoubt = inRow.has(date); } }
   return recs;
 }
 
@@ -222,6 +230,7 @@ function settle(r, sheetUsd, today) {
     }
   }
   Object.assign(t, { fixed: !!r.name?.fixed, unknown: !!r.name?.unknown, nameBox: r.name?.box ?? null });
+  if (r.dateDoubt) t.notes.push('날짜를 못 읽어 앞 거래의 날짜를 넣었어요. 날짜를 봐 주세요.');
   if (r.date?.guessed) t.notes.push('화면에 연도가 없어 짐작했어요.');
   if (t.date && t.date > today) { t.date = null; }
   t.void = VOID.test(r.text);
