@@ -39,12 +39,12 @@ function toast(msg, undo, label = '되돌리기') {
 }
 /** 기록을 바꾸고, 바로 되돌릴 수 있는 함수를 돌려준다. 그사이 다른 변경이 있었으면 되돌리지 않는다. */
 function change(records, more = {}) {
-  const before = S.state.records;
+  const before = S.state.records, prices = S.state.prices;
   S.commit({ records, ...more });
   const after = S.state.records;
   return () => {
     if (S.state.records !== after) { toast('그 뒤에 바뀐 기록이 있어 되돌릴 수 없어요.'); return; }
-    S.commit({ records: before }); render(); toast('되돌렸어요.');
+    S.commit({ records: before, ...(more.prices ? { prices } : {}) }); render(); toast('되돌렸어요.');
   };
 }
 /** 저장 직후, 무엇이 어떻게 됐는지 한 문장으로 알려 준다. */
@@ -748,7 +748,7 @@ function help() {
   show('');
 }
 
-const scan = () => scanPage(view, { $, $$, esc, commas, numberInput, accounts, stockList, lastFx, dateText, ask, tell, toast, change, okWithShortage, showPicture, accountHints, chooseAccounts });
+const scan = () => scanPage(view, { $, $$, esc, commas, numberInput, accounts, stockList, lastFx, dateText, ask, tell, toast, change, okWithShortage, showPicture, accountHints, chooseAccounts, compute });
 const titles = { scan: '캡처 읽기', help: '도움말', home: '주식 노트', log: '매매일지', stocks: '종목별 성적표', stats: '통계', box: '배당·백업함' };
 const applySize = () => { document.documentElement.dataset.size = S.state.settings.fontSize; };
 function route() {

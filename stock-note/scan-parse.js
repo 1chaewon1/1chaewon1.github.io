@@ -13,9 +13,9 @@ const LABELS = [
 // 종목명이 아닌 말. 이 말들을 지우고도 글자가 남는 칸만 종목명으로 본다.
 const NOISE = /체결일자|체결일|거래일자|거래일|매매일|주문일|일자|날짜|시간|종목명|종목코드|종목|구분|거래내역|체결내역|주문내역|매매내역|거래|체결|주문|매매|내역|조회|완료|상세|전체|기간|최근|개월|미국주식|해외주식|국내주식|국내|해외|주식|현금|신용|융자|보통가?|지정가|시장가|정규장|시간외|장전|장후|오전|오후|원화|외화|달러|통화|환율|입금|출금|이체|합계|총액|총|합|계좌번호|계좌|증권사?|투자증권|예수금|잔고|순서|정렬|최신순|과거순|검색|설정|더보기|확인|취소|닫기|이전|다음|[월화수목금토일]요일|KRX|NXT|SOR|LTE|5G|USD|KRW|배당금|분배금|배당/g;
 /** 낱말 전체가 위의 말들로만 이뤄졌을 때만 지운다. '미국배당다우존스' 같은 이름을 깎지 않는다. */
-const dropNoise = (s) => s.split(/\s+/).filter((w) => w.replace(NOISE, '').replace(/[^0-9A-Za-z가-힣&]/g, '')).join(' ');
+export const dropNoise = (s) => s.split(/\s+/).filter((w) => w.replace(NOISE, '').replace(/[^0-9A-Za-z가-힣&]/g, '')).join(' ');
 const squash = (s) => s.replace(/[^0-9A-Za-z가-힣&]/g, '').toLowerCase();
-const BUY = /[매메마][수슈][^가-힣]?|구매|매입/, SELL = /[매메마][도토]|판매/, DIV = /(^|\s)(?:현금|주식|ETF)?(?:배당금?|분배금)(?=입금|지급|\s|$)/;
+const BUY = /[매메마][수슈][^가-힣]?|구매|매입(?!금|가|단|평)/, SELL = /[매메마][도토]|판매/, DIV = /(^|\s)(?:현금|주식|ETF)?(?:배당금?|분배금)(?=입금|지급|\s|$)/;
 const SKIP = /이체|환전|이자|공모|대체입고|대체출고/;
 const VOID = /취소|미체결|거부|실패/;
 const MONTHDAY = '(0?[1-9]|1[0-2])', DAY = '(0?[1-9]|[12]\\d|3[01])';
@@ -66,15 +66,20 @@ export function matchName(text, names) {
   const list = [...new Map(names.map((n) => [squash(n), n])).entries()].filter(([k]) => k);
   const exact = list.find(([k]) => k === t); if (exact) return { name: exact[1], fixed: false };
   const code = resolveStock(text.trim()); if (code !== text.trim()) return { name: code, fixed: false };
-  // 앞 글자를 놓친 경우: '하이닉스' → 'SK하이닉스'
-  const tail = t.match(/[가-힣]{4,}$/)?.[0], byTail = tail ? list.filter(([k]) => k.endsWith(tail) && k.length - tail.length <= 3) : [];
-  if (byTail.length === 1 && t.length <= byTail[0][0].length + 1) return { name: byTail[0][1], fixed: true };
-  const near = t.length >= 5 ? list.filter(([k]) => k.length === t.length && [...k].filter((c, i) => c !== t[i]).length === 1) : [];
-  return near.length === 1 ? { name: near[0][1], fixed: true } : null;
+  // 한글은 잘 읽지만 붙어 있는 영문을 자주 틀린다('SK하이닉스' → '5\\하이닉스'). 한글이 같고 짝이 하나뿐이면 그 이름이다.
+  const ko = (x) => x.replace(/[^가-힣]/g, ''), mine = ko(t);
+  if (mine.length >= 2) {
+    const extra = text.replace(/\s/g, '').length - mine.length, same = list.filter(([k]) => ko(k) === mine && /[a-z]/.test(k));
+    if (same.length === 1 && extra <= same[0][0].length - mine.length + 2 && (mine.length >= 3 || extra > 0) && !/\d{3}/.test(same[0][0])) return { name: same[0][1], fixed: true };
+  }
+  // 긴 이름에서 한두 글자만 다른 경우. 숫자끼리 다르면(200과 300) 다른 종목으로 본다.
+  const most = t.length >= 10 ? 2 : t.length >= 5 ? 1 : 0;
+  const close = most ? list.map(([k, n]) => [[...k].reduce((d, c, i) => d + (c === t[i] ? 0 : /\d/.test(c) && /\d/.test(t[i] ?? '') ? 9 : 1), 0), k, n]).filter(([d, k]) => k.length === t.length && d <= most).sort((a, b) => a[0] - b[0]) : [];
+  return close.length && close[0][0] < (close[1]?.[0] ?? 9) ? { name: close[0][2], fixed: true } : null;
 }
 
 /* ---------- 줄 → 칸 → 뜻 ---------- */
-function cellsOf(line) {
+export function cellsOf(line) {
   // 엔진은 한글을 한 글자씩 떼어 주기도 한다. 줄 전체 글(line.text)에서 붙어 있던 글자는 붙인다.
   let at = 0;
   const ws = line.words.filter((w) => w.t.trim()).map((w) => {
@@ -85,7 +90,7 @@ function cellsOf(line) {
   }).sort((a, b) => a.x0 - b.x0), cells = [];
   for (const w of ws) {
     const c = cells.at(-1), h = Math.max(w.y1 - w.y0, c ? c.y1 - c.y0 : 0);
-    if (c && w.x0 - c.x1 < h * 0.95) { c.text += (w.glue ? '' : ' ') + w.t; c.x1 = Math.max(c.x1, w.x1); c.y0 = Math.min(c.y0, w.y0); c.y1 = Math.max(c.y1, w.y1); } else cells.push({ text: w.t, x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1 });
+    if (c && w.x0 - c.x1 < h * 0.95) { c.text += (w.glue ? '' : ' ') + w.t; c.x1 = Math.max(c.x1, w.x1); c.y0 = Math.min(c.y0, w.y0); c.y1 = Math.max(c.y1, w.y1); c.ws.push(w); } else cells.push({ text: w.t, x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1, ws: [w] });
   }
   return cells;
 }
@@ -99,7 +104,7 @@ function readCell(cell, names, today) {
   // 종목명에 숫자가 들어 있을 수 있어(KODEX 200) 숫자보다 먼저 찾는다.
   const broker = /증권|^(키움|한투|미래에셋|나무|토스)$/.test(squash(s)); // '키움증권'은 대개 계좌 이름이다
   const whole = matchName(s, names);
-  if (whole && /[A-Za-z가-힣]/.test(whole.name) && !labelAt(s)) { ev.push({ k: 'name', v: whole.name, fixed: whole.fixed, rank: 2 }); return ev; }
+  if (whole && !broker && /[A-Za-z가-힣]/.test(whole.name) && !labelAt(s)) { ev.push({ k: 'name', v: whole.name, fixed: whole.fixed, box: cell, rank: 2 }); return ev; }
   if (BUY.test(s) !== SELL.test(s) && !/[매메](수|도)(단가|가|수량|금액)/.test(s)) ev.push({ k: 'type', v: BUY.test(s) ? 'buy' : 'sell' });
   else if (DIV.test(s)) ev.push({ k: 'type', v: 'div' });
   let rest = '', i = 0;
@@ -118,8 +123,8 @@ function readCell(cell, names, today) {
   const left = dropNoise(rest.replace(/[매메마][수슈도토]|구매|매입|판매/g, ' ').replace(/[^0-9A-Za-z가-힣&.+\-() ]/g, ' ')).trim();
   if (!broker && ((left.match(/[가-힣]/g) || []).length >= 2 || /[A-Z]{2,}/.test(left))) {
     const m = matchName(left, names);
-    ev.push({ k: 'name', v: m ? m.name : left, fixed: !!m?.fixed, unknown: !m, rank: m ? 2 : 1 });
-  } else if (broker && !ev.length) ev.push({ k: 'name', v: cell.text.trim(), unknown: true, rank: 0 });
+    ev.push({ k: 'name', v: m ? m.name : left, fixed: !!m?.fixed, unknown: !m, box: cell, rank: m ? 2 : 1 });
+  } else if (broker && !ev.length) ev.push({ k: 'name', v: whole?.name ?? cell.text.trim(), unknown: !whole, rank: 0 });
   return ev;
 }
 
@@ -216,8 +221,7 @@ function settle(r, sheetUsd, today) {
       if (t.qty && t.price && !t.notes.length) t.notes.push(t.total ? '수량×단가가 화면의 금액과 달라요.' : '화면에 금액이 없어 숫자를 견줘 보지 못했어요.');
     }
   }
-  if (r.name?.fixed) t.notes.push('종목명을 비슷한 이름으로 고쳤어요.');
-  if (r.name?.unknown) t.notes.push('처음 보는 종목이에요. 이름을 봐 주세요.');
+  Object.assign(t, { fixed: !!r.name?.fixed, unknown: !!r.name?.unknown, nameBox: r.name?.box ?? null });
   if (r.date?.guessed) t.notes.push('화면에 연도가 없어 짐작했어요.');
   if (t.date && t.date > today) { t.date = null; }
   t.void = VOID.test(r.text);
@@ -238,5 +242,18 @@ export function parseTrades(lines, { names = [], today }) {
     const recs = group(read, lead), ts = recs.map((r) => settle(r, usd, today)), s = score(ts, recs);
     if (!best || s > best.s + 1e-9) best = { s, ts };
   }
-  return best.ts.filter((t) => !t.skip && [t.stock, t.qty, t.price ?? t.amount ?? t.total].filter(Boolean).length >= 2);
+  // 날짜도 구분도 없는 묶음은 거래가 아니라 화면의 다른 숫자다.
+  return best.ts.filter((t) => !t.skip && (t.type || t.date) && [t.stock, t.qty, t.price ?? t.amount ?? t.total].filter(Boolean).length >= 2);
+}
+
+/** 이름 부분만 다시 읽은 글자들 가운데 가장 믿을 만한 이름 */
+export function betterName(texts, names) {
+  texts = texts.map((t) => t.replace(/^\D?1{1,2}668(?=\s)/, 'TIGER')); // 상표를 숫자로 읽는 일이 잦다
+  for (const t of texts) { const m = matchName(t, names); if (m) return { stock: m.name, fixed: m.fixed, unknown: false }; }
+  // 한 번에는 다 못 읽었어도, 상표·한글·숫자를 읽은 것이 서로 달라도 모두 맞는 이름이 하나뿐이면 그 이름이다.
+  const ko = (x) => x.replace(/[^가-힣]/g, ''), all = texts.map(squash), tail = (x) => x.match(/\d{3}$/)?.[0];
+  const fit = [...new Set(names)].filter((n) => { const k = squash(n), brand = n.match(/^[A-Z]{3,}(?= )/)?.[0].toLowerCase(), d = tail(k); return brand && d && ko(k).length >= 2 && all.some((t) => t.startsWith(brand)) && all.some((t) => ko(t) === ko(k)) && all.some((t) => tail(t) === d) && all.every((t) => !tail(t) || tail(t) === d); });
+  if (fit.length === 1) return { stock: fit[0], fixed: true, unknown: false };
+  const clean = texts.map((t) => t.replace(/[^0-9A-Za-z가-힣&.+\-() ]/g, '').trim()).sort((a, b) => b.replace(/[^가-힣]/g, '').length - a.replace(/[^가-힣]/g, '').length)[0];
+  return clean && /[가-힣]{2}/.test(clean) ? { stock: clean, fixed: false, unknown: true } : null;
 }

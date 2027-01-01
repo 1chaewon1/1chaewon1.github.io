@@ -140,3 +140,111 @@ test('날짜·숫자·종목명 조각', () => {
   assert.equal(matchName('카카오페이', knownNames()), null);
   assert.deepEqual(matchName('005930', knownNames()), { name: '삼성전자', fixed: false });
 });
+
+/* ---------- 잔고 화면 ---------- */
+const { parseHoldings, looksHeld } = await import('../scan-hold.js');
+const { COMMON } = await import('../scan-names.js');
+const hold = (txt) => parseHoldings(screen(txt), { names: [...knownNames(), ...COMMON], today: '2027-01-01' }).map((t) => [t.stock, t.qty, Math.round(t.price * 100) / 100, t.now, t.sure].join(' '));
+
+test('잔고 표: 위쪽 합계는 빼고, 비용이 든 평균단가 대신 매입금액을 씀', () => {
+  const txt = `
+전체    담보    체결    평가    일지    예수금
+매입금액      2,000,000    평가손익      -404,000
+평가금액      1,596,000    수익률(%)       -20.20
+매매비용      통합    합산    개별
+   종목명            평가손익      평가금액       현재가
+주문가능  보유수량   수익률(%)     매입금액      WHEEL
+삼성전자             -404,000     1,596,000      80,000
+    20        20       -20.20     2,000,000     100,200`;
+  assert.equal(looksHeld(screen(txt)), true);
+  assert.deepEqual(hold(txt), ['삼성전자 20 100000 80000 true']);
+});
+
+test('잔고 표: 이익 난 종목, 여러 종목, 숫자가 든 이름', () => {
+  assert.deepEqual(hold(`
+   종목명            평가손익      평가금액       현재가
+주문가능  보유수량   수익률(%)     매입금액      평균단가
+카카오                 50,000       550,000      55,000
+    10        10        10.00       500,000      50,000
+KODEX 200            -100,000       900,000      30,000
+     0        30       -10.00     1,000,000      33,333`), ['카카오 10 50000 55000 true', 'KODEX 200 30 33333.33 30000 true']);
+});
+
+test('잔고: 부호를 놓쳐도 수익률로 방향을 앎', () => {
+  assert.deepEqual(hold(`
+종목명            손익       평가금액    매입금액
+보유수량        수익률(%)     현재가     평균단가
+기아             404,000    1,596,000    2,000,000
+20                 20.20       79,800      100,000`), ['기아 20 100000 79800 true']);
+});
+
+test('잔고: 이름표가 옆에 붙은 카드형과 목록형', () => {
+  assert.deepEqual(hold(`
+보유주식 잔고
+카카오
+보유수량        10주
+평균단가        50,000원
+현재가          55,000원
+매입금액        500,000원
+평가금액        550,000원
+평가손익        +50,000원
+수익률          +10.00%`), ['카카오 10 50000 55000 true']);
+  assert.deepEqual(hold(`
+내 주식 평가금액 수익률 보유수량
+카카오                    550,000원
+10주              +50,000원 (10.0%)
+삼성전자                  630,000원
+9주               -70,000원 (10.0%)`), ['카카오 10 50000  false', '삼성전자 9 77777.78  false']);
+});
+
+test('달러 잔고', () => {
+  const [t] = parseHoldings(screen(`
+종목명        보유수량    평균단가    현재가
+매입금액      평가금액    평가손익    수익률
+애플                 3     $190.00    $200.00
+$570.00        $600.00      $30.00      5.26%`), { names: knownNames(), today: '2027-01-01' });
+  assert.deepEqual([t.stock, t.cur, t.qty, t.price, t.now, t.sure], ['애플', 'USD', 3, 190, 200, true]);
+});
+
+test('거래내역은 잔고로 보지 않음', () => {
+  assert.equal(looksHeld(screen('거래일자    종목명    거래단가\n구분    거래수량    거래금액\n2026/12/03    삼성전자    71,500\n매수    10    715,000')), false);
+});
+
+test('종목명 바로잡기', () => {
+  const names = [...knownNames(), ...COMMON], f = (t) => matchName(t, names)?.name ?? null;
+  assert.deepEqual(['5\\하이닉스', 'ㄴㅇ화학', '텔레콤', '110현대중공업', 'Ｌㅇ에너지솔루션', 'TIGER 미국5&0500'].map(f), ['SK하이닉스', 'LG화학', 'SK텔레콤', 'HD현대중공업', 'LG에너지솔루션', 'TIGER 미국S&P500']);
+  assert.deepEqual(['KODEX 300', '없는회사', '홀딩스', '삼성전기'].map(f), [null, null, null, '삼성전기']);
+});
+
+test('잔고: 머리글과 어긋나도 수익률로 산 금액과 지금 금액을 가림', () => {
+  assert.deepEqual(hold(`
+종목명            손익       평가금액    현재가
+보유수량        수익률(%)    매입금액    평균단가
+기아             181,775    2,024,825    36,815
+55                  8.98    2,206,600    40,120`), ['기아 55 36815 40120 true']);
+});
+
+test('잔고: 방향을 알 수 없으면 맞다고 하지 않음', () => {
+  const [t] = parseHoldings(screen(`
+평가손익  평가금액  매입금액 안내
+기아             181,775    2,024,825    36,815
+55                          2,206,600    40,120`), { names: knownNames(), today: '2027-01-01' });
+  assert.equal(t.sure, false);
+});
+
+test('거래내역 속 증권사 이름은 종목이 아님', () => {
+  const t = parseTrades(screen(`
+키움증권
+2026.12.03
+삼성전자    매수
+10주    71,500원
+715,000원`), { names: [...knownNames(), ...COMMON], today: '2027-01-01' });
+  assert.deepEqual(t.map((x) => [x.stock, x.type, x.qty, x.price]), [['삼성전자', 'buy', 10, 71500]]);
+});
+
+test('여러 번 읽은 조각으로 이름 맞추기', async () => {
+  const { betterName } = await import('../scan-parse.js'), names = [...knownNames(), ...COMMON];
+  assert.equal(betterName(['1668 미국 &P500', 'GER'], names).stock, 'TIGER 미국S&P500');
+  assert.equal(betterName(['TIGERDIZ S&P500', 'ㅁ 미국 S&P500'], names).stock, 'TIGER 미국S&P500');
+  assert.equal(betterName(['TIGER 미국 100', 'TIGER 미국 S&P500'.replace('S&P500', '300')], names).unknown, true);
+});

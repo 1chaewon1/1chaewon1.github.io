@@ -59,7 +59,6 @@ export async function readPhoto(file, progress) {
     toInk(g, c.width, c.height);
     const w = await engine(); onProgress = progress;
     const { data } = await w.recognize(c, {}, { blocks: true, text: false });
-    c.width = c.height = 0;
     const lines = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines))
       .map((l) => ({ text: l.text, words: l.words.map((x) => ({ t: x.text, ...x.bbox })) })).sort((a, b) => (a.words[0]?.y0 ?? 0) - (b.words[0]?.y0 ?? 0));
     const crop = async (y0, y1) => {
@@ -74,6 +73,33 @@ export async function readPhoto(file, progress) {
       let x = 0; for (const [x0, x1] of parts) { go.drawImage(src, x0, 0, x1 - x0, src.height, x * s, 0, (x1 - x0) * s, o.height); x += x1 - x0 + gap; }
       const blob = await new Promise((ok) => o.toBlob(ok, 'image/jpeg', 0.85)); return blob && URL.createObjectURL(blob);
     };
-    return { lines, crop };
+    /** 종목명 칸만 오려 다시 읽는다. 접힌 이름(block)은 줄마다 나눠 읽고 이어 붙인다. 크기를 달리해 두 번 읽는다. */
+    const reread = async (b, block) => {
+      const x0 = Math.max(0, Math.round(b.x0 - 12)), x1 = Math.min(c.width, Math.round(b.x1 + (block ? 0 : 12))), w0 = Math.max(1, x1 - x0); let bands = [[b.y0, b.y1]];
+      if (block) {
+        const top = Math.max(0, Math.round(b.y0 - 6)), tall = Math.max(1, Math.min(c.height - top, Math.round(b.y1 - top))), a = g.getImageData(x0, top, w0, tall).data, found = [];
+        for (let y = 0; y < tall; y++) {
+          let n = 0; for (let x = 0; x < w0; x++) if (a[(y * w0 + x) * 4] < 150) n++;
+          if (n < 2 || n > w0 * 0.9) continue;
+          const last = found.at(-1); if (last && y - last[1] <= 4) last[1] = y + 1; else found.push([y, y + 1]);
+        }
+        const most = Math.max(0, ...found.map(([p, q]) => q - p)), rows = found.filter(([p, q]) => q - p > most * 0.5); if (rows.length) bands = rows.map(([p, q]) => [top + p, top + q]);
+      }
+      const out = [];
+      await w.setParameters({ tessedit_pageseg_mode: '7' });
+      try {
+        for (const high of [70, 50, 84]) {
+          const said = [];
+          for (const [p, q] of bands) {
+            const pad = (q - p) * 0.35, y = Math.max(0, p - pad), ch = Math.min(c.height - y, q - p + pad * 2), o = document.createElement('canvas'), s = high / ch; o.width = Math.max(1, Math.round(w0 * s)); o.height = high;
+            const g3 = o.getContext('2d'); g3.fillStyle = '#fff'; g3.fillRect(0, 0, o.width, high); g3.drawImage(c, x0, y, w0, ch, 0, 0, o.width, high);
+            said.push((await w.recognize(o)).data.text.trim());
+          }
+          out.push(said.join(block && said.some((t) => /^[A-Za-z0-9]/.test(t)) ? ' ' : ''));
+        }
+      } finally { await w.setParameters({ tessedit_pageseg_mode: '6' }); }
+      return out;
+    };
+    return { lines, crop, reread, done: () => { c.width = c.height = 0; } };
   } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
 }
