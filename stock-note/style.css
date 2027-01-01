@@ -165,7 +165,7 @@ summary::before{content:"▸";margin-right:.5rem} details[open]>summary::before{
 .cal .w{text-align:center;font-weight:700;padding:.3rem 0;font-size:min(.9rem,18px);background:var(--wash)}
 .cal button,.cal .x{min-height:64px;border:0;border-top:1px solid var(--hair);background:none;padding:4px 0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:min(.95rem,20px)}
 .cal button.today span{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px;font-weight:800}
-.cal em{font-style:normal;font-weight:700;color:#fff;background:var(--div);border-radius:4px;padding:1px 3px;font-size:min(.8rem,3.5vw,17px);letter-spacing:-.04em;white-space:nowrap}
+.cal em{font-style:normal;font-weight:700;color:#fff;background:var(--div);border-radius:4px;padding:1px;font-size:min(.8rem,3.5vw,17px);letter-spacing:-.05em;white-space:nowrap}
 .cal button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--green)}
 .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:12px;margin-top:1rem}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8.2rem),1fr));gap:16px}

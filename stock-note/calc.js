@@ -62,6 +62,9 @@ export function shortWon(n) {
   return s + fmt(a);
 }
 
+/** 좁은 달력 칸에서는 1,000만 원부터 '1.2천만'처럼 더 짧게 적는다 */
+export const dayWon = (n) => (n >= 9.95e7 && n < 1e8 ? '1억' : n >= 9.995e6 && n < 1e8 ? fmt(n / 1e7, 1) + '천만' : shortWon(n));
+
 export function parseNum(v) {
   const s = String(v ?? '').replace(/[,\s원주₩$]/g, '').replace('−', '-');
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
@@ -128,6 +131,7 @@ export function compute(records, settings = DEFAULT_SETTINGS, prices = {}, usdRa
     s.lastDate = r.date;
     if (!s.accounts.has(r.account)) s.accounts.set(r.account, newPos());
     const pos = s.accounts.get(r.account);
+    if (r.type !== 'div') s.traded = true;
     if (r.type === 'div') { pos.div += r.amount; pos.divK += divWon(r); continue; }
     const gk = JSON.stringify([key, r.account]);
     if (!groups.has(gk)) groups.set(gk, { pos, key, queue: [] });
@@ -284,10 +288,34 @@ export function fromCSV(text, makeId, now = Date.now()) {
       rec.qty = parseNum(get('qty')); rec.price = parseNum(get('price'));
       for (const f of ['fee', 'tax']) { const v = parseNum(get(f)); if (v != null) rec[f] = v; }
     }
-    const why = invalidReason(rec);
+    const why = invalidReason(rec) || (rec.date > today() ? '오늘보다 뒤의 날짜예요' : null);
     if (why) errors.push({ line: i + 2, why }); else records.push(rec);
   });
   return { records, errors };
+}
+
+const sameIn = (keys) => (a, b) => keys.every((k) => (a[k] ?? '') === (b[k] ?? ''));
+const sameDeal = (a, b) => keyOf(a) === keyOf(b) && sameIn(['type', 'date', 'account', 'qty', 'price', 'amount', 'fx'])(a, b);
+const sameAll = sameIn(['type', 'date', 'account', 'stock', 'qty', 'price', 'amount', 'cur', 'fx', 'fee', 'tax', 'memo']);
+/**
+ * 표에서 읽은 기록을 지금 기록에 합친다. 기록번호가 없던 줄(noId)은 같은 거래가 이미 있으면 건너뛴다.
+ * 같은 거래가 파일에 두 번, 지금 기록에 한 번 있으면 한 번만 더한다.
+ */
+export function mergeCSV(current, incoming, noId) {
+  const now = new Map(current.map((r) => [r.id, r])), named = new Set(incoming.filter((r) => !noId.has(r.id)).map((r) => r.id));
+  const left = current.filter((r) => r.type !== 'note' && !named.has(r.id));
+  let added = 0, changed = 0, skipped = 0;
+  for (const r of incoming) {
+    const old = now.get(r.id);
+    if (old) {
+      if (sameAll(old, r)) continue;
+      changed++; now.set(r.id, { ...r, photos: old.photos, createdAt: old.createdAt }); continue;
+    }
+    const i = noId.has(r.id) ? left.findIndex((x) => sameDeal(x, r)) : -1;
+    if (i >= 0) { left.splice(i, 1); skipped++; continue; }
+    added++; now.set(r.id, r);
+  }
+  return { records: [...now.values()], added, changed, skipped };
 }
 
 export function invalidReason(r) {

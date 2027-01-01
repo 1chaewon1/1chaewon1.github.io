@@ -101,3 +101,32 @@ test('금액 표기', () => {
   assert.equal(c.hangulWon(123456000), '1억 2,345만 6,000원'); assert.equal(c.shortWon(36100), '3.6만');
   assert.equal(c.signedWon(-500), '−500원'); assert.equal(c.signedWon(-0.2), '0원'); assert.equal(c.parseNum('abc'), null); assert.equal(c.parseNum(''), null);
 });
+
+test('CSV: 미래 날짜는 거절하고, 기록번호 없는 같은 거래는 두 번 넣지 않음', () => {
+  const csv = '날짜,구분,종목명,수량,단가\n2026-05-01,매수,카카오,10,50000\n2026-05-01,매수,카카오,10,50000\n2090-05-01,매수,카카오,1,100\n';
+  const load = (cur) => {
+    const made = new Set(), { records, errors } = c.fromCSV(csv, () => { const id = 'm' + ++n; made.add(id); return id; });
+    return { ...c.mergeCSV(cur, records, made), errors };
+  };
+  const first = load([]);
+  assert.deepEqual([first.added, first.skipped, first.errors.length], [2, 0, 1]);
+  const again = load(first.records);
+  assert.deepEqual([again.added, again.skipped, again.records.length], [0, 2, 2]);
+  assert.equal(load(first.records.slice(1)).added, 1);
+});
+
+test('CSV: 기록번호가 같으면 내용을 바꾸고 사진은 지킴', () => {
+  const old = t('buy', '2026-01-02', 1, 100, { photos: ['p'] });
+  const r = c.mergeCSV([old], [{ ...old, price: 200, photos: [], createdAt: 999 }], new Set());
+  assert.equal(r.changed, 1);
+  assert.deepEqual([r.records[0].price, r.records[0].photos, r.records[0].createdAt], [200, ['p'], old.createdAt]);
+});
+
+test('배당만 적은 종목은 판 종목과 구분', () => {
+  assert.ok(!one(c.compute([d('2026-01-02', 100)])).traded);
+  assert.ok(one(c.compute([t('buy', '2026-01-02', 1, 100)])).traded);
+});
+
+test('달력 칸 금액', () => {
+  assert.deepEqual([50000, 9990000, 9999000, 12345678, 99900000, 123456789].map(c.dayWon), ['5만', '999만', '1천만', '1.2천만', '1억', '1.2억']);
+});

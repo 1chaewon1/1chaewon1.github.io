@@ -1,7 +1,7 @@
 // 저장소: 기록·설정은 localStorage, 사진은 IndexedDB. 서버로 보내는 것은 없다.
 import { DEFAULT_SETTINGS, invalidReason, cleanRecord, parseDate } from './calc.js';
 
-const KEY = 'stock-note-v1';
+const KEY = 'stock-note-v1', BROKEN = KEY + '-broken-', SEEN = 'stock-note-broken-seen';
 const blank = () => ({ records: [], prices: {}, usdRate: null, settings: { ...DEFAULT_SETTINGS }, lastBackup: null, lastAccount: '' });
 
 export let blocked = false; // 브라우저가 저장을 막아 둔 상태
@@ -12,11 +12,19 @@ function load() {
   try { raw = localStorage.getItem(KEY); } catch { blocked = true; }
   if (!raw) return blank();
   try { return { ...blank(), ...sanitize(JSON.parse(raw)) }; } catch {
-    // 읽지 못한 원본은 덮어쓰지 않고 따로 남겨 둔다.
-    localStorage.setItem(KEY + '-broken-' + Date.now(), raw);
+    // 읽지 못한 원본은 덮어쓰지 않고 다른 이름으로 옮겨 둔다. (옮기므로 저장 공간이 더 들지 않는다)
+    try { localStorage.removeItem(KEY); localStorage.setItem(BROKEN + Date.now(), raw); } catch { localStorage.setItem(KEY, raw); blocked = true; }
     return blank();
   }
 }
+/** 읽지 못해 옮겨 둔 원본들의 이름, 오래된 것부터 */
+const brokenKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(BROKEN)).sort();
+/** 아직 알림을 닫지 않은 가장 최근 원본 */
+export function brokenCopy() {
+  const k = brokenKeys().at(-1);
+  return k && localStorage.getItem(SEEN) !== k ? { key: k, text: localStorage.getItem(k) } : null;
+}
+export const hideBroken = (key) => localStorage.setItem(SEEN, key);
 export function reload() { state = load(); }
 
 function sanitize(d) {
@@ -126,9 +134,10 @@ export async function restore(b, mode) {
     for (const r of b.records) if (!m.has(r.id) || m.get(r.id).updatedAt < r.updatedAt) m.set(r.id, r);
     commit({ records: [...m.values()], prices: { ...b.prices, ...state.prices }, usdRate: state.usdRate || b.usdRate });
   }
-  await dropUnusedPhotos();
+  // 바뀌기 전 사진은 되돌리기를 위해 두고, 다음에 앱을 열 때 정리한다.
 }
 export async function dropUnusedPhotos() {
+  if (brokenKeys().length) return; // 읽지 못한 기록에 딸린 사진일 수 있다
   const used = new Set(state.records.flatMap((r) => r.photos));
   const extra = (await photoIds()).filter((id) => !used.has(id));
   if (extra.length) await delPhotos(extra);
