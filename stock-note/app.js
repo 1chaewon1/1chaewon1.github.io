@@ -27,9 +27,32 @@ function lastFx() {
 
 /* ---------- 알림과 확인창 ---------- */
 let toastTimer;
-function toast(msg) {
-  clearTimeout(toastTimer); $('#toast').textContent = msg;
-  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 5000);
+function toast(msg, undo) {
+  const el = $('#toast');
+  clearTimeout(toastTimer); el.textContent = msg;
+  if (undo) {
+    const b = document.createElement('button'); b.textContent = '되돌리기'; el.append(b);
+    b.onclick = () => { try { undo(); } catch (x) { tell('되돌리지 못했어요', x.message); } };
+  }
+  toastTimer = setTimeout(() => { el.textContent = ''; }, undo ? 8000 : 4000);
+}
+/** 기록을 바꾸고, 바로 되돌릴 수 있는 함수를 돌려준다. 그사이 다른 변경이 있었으면 되돌리지 않는다. */
+function change(records, more = {}) {
+  const before = S.state.records;
+  S.commit({ records, ...more });
+  const after = S.state.records;
+  return () => {
+    if (S.state.records !== after) { toast('그 뒤에 바뀐 기록이 있어 되돌릴 수 없어요.'); return; }
+    S.commit({ records: before }); render(); toast('되돌렸어요.');
+  };
+}
+/** 저장 직후, 무엇이 어떻게 됐는지 한 문장으로 알려 준다. */
+function doneText(r) {
+  const res = compute(), s = res.stocks.get(keyOf(r));
+  if (r.type === 'div') return `${r.stock} 배당 ${cash(r.amount, r.cur)} 적었어요`;
+  if (r.type === 'buy') return `${r.stock} ${qtyText(r.qty)} 매수, 이제 평균 ${cash(s.avg ?? r.price, r.cur)}`;
+  const p = res.results.get(r.id)?.profit;
+  return `${r.stock} ${qtyText(r.qty)} 매도${p == null ? '를 적었어요' : p > 0 ? `, ${cash(p, r.cur)} 벌었어요` : p < 0 ? `, ${cash(-p, r.cur)} 손실이에요` : ', 손익은 0원이에요'}`;
 }
 function ask(title, body, buttons) {
   const el = $('#ask');
@@ -52,7 +75,7 @@ async function hydrate(root) {
     try {
       if (!urls.has(id)) { const b = await S.getPhoto(id); if (b) urls.set(id, URL.createObjectURL(b)); }
     } catch { /* 저장소를 못 쓰는 브라우저 */ }
-    if (urls.has(id)) img.src = urls.get(id); else img.alt = '사진을 찾을 수 없습니다';
+    if (urls.has(id)) img.src = urls.get(id); else img.alt = '사진을 찾을 수 없어요';
   }
 }
 function openViewer(recId, photoId) {
@@ -146,14 +169,14 @@ function recordForm(root, d, done) {
       $('[data-acc]', form).innerHTML = acc.map((a) => `<button type="button" class="chip" data-set="account" data-v="${esc(a)}">${esc(a)}</button>`).join('');
       const typed = C.stockKey(d.stock), real = C.resolveStock(d.stock);
       const names = stockList().filter((s) => C.stockKey(s.name) !== typed && C.stockKey(s.name).includes(typed)).slice(0, 5);
-      $('[data-stk]', form).innerHTML = (real !== d.stock.trim() ? `<p><b>${esc(real)}</b>(으)로 적습니다.</p>` : '')
+      $('[data-stk]', form).innerHTML = (real !== d.stock.trim() ? `<p><b>${esc(real)}</b>(으)로 적어요.</p>` : '')
         + (names.length ? `<div class="chips">${names.map((s) => `<button type="button" class="chip" data-set="stock" data-c="${s.cur}" data-v="${esc(s.name)}">${esc(s.name)}</button>`).join('')}</div>` : '');
     }
     const q = num('qty'), p = num('price'), out = $('output', form), read = $('[data-read]', form);
     if (trade) {
       const h = d.type === 'sell' && d.stock.trim() ? held() : null;
       $('[data-hold]', form).innerHTML = d.type === 'sell' && d.stock.trim()
-        ? (h?.qty > 0 ? `<p>이 계좌에 <b>${qtyText(h.qty)}</b> 있음 · 평균 ${cash(h.cost / h.qty, d.cur)}</p><div class="chips"><button type="button" class="chip" data-set="qty" data-v="${h.qty}">전부 팔았음</button></div>` : '<p>이 계좌에 기록된 보유 수량이 없습니다.</p>') : '';
+        ? (h?.qty > 0 ? `<p>이 계좌에 <b>${qtyText(h.qty)}</b> 있음 · 평균 ${cash(h.cost / h.qty, d.cur)}</p><div class="chips"><button type="button" class="chip" data-set="qty" data-v="${h.qty}">전부 팔았음</button></div>` : '<p>이 계좌에 기록된 보유 수량이 없어요.</p>') : '';
       const amount = q != null && p != null ? q * p : null;
       if (fees) {
         const auto = C.autoFee({ type: d.type, cur: d.cur, qty: q || 0, price: p || 0 }, S.state.settings);
@@ -224,7 +247,7 @@ function recordForm(root, d, done) {
     if (d.dateAuto) d.date = today(); // '오늘'로 둔 채 자정을 넘긴 경우
     if (!C.parseDate(d.date)) return fail('날짜를 골라 주세요.', 'date');
     if (d.date < '1950') return fail('연도를 확인해 주세요.', 'date');
-    if (d.date > today()) return fail('오늘보다 뒤의 날짜는 적을 수 없습니다.', 'date');
+    if (d.date > today()) return fail('오늘보다 뒤의 날짜는 적을 수 없어요.', 'date');
     if (d.type !== 'note' && !d.stock.trim()) return fail('종목명을 적어 주세요.', 'stock');
     if (trade && !(num('qty') > 0)) return fail('수량을 적어 주세요.', 'qty');
     if (trade && num('price') == null) return fail('단가를 적어 주세요.', 'price');
@@ -237,12 +260,11 @@ function recordForm(root, d, done) {
       if (!(await okWithShortage(records))) return;
       const fresh = d.photos.filter((p) => p.blob);
       if (fresh.length) {
-        try { await S.putPhotos(fresh); } catch { return fail('사진을 저장하지 못했습니다. 사진을 빼고 저장하거나, 비공개 창이 아닌지 확인해 주세요.'); }
+        try { await S.putPhotos(fresh); } catch { return fail('사진을 저장하지 못했어요. 사진을 빼고 저장하거나, 비공개 창이 아닌지 확인해 주세요.'); }
       }
-      S.commit({ records, ...(rec.account ? { lastAccount: rec.account } : {}) });
+      const undo = change(records, rec.account ? { lastAccount: rec.account } : {});
       for (const p of fresh) urls.set(p.id, p.url);
-      if (old?.photos.length) S.dropUnusedPhotos().catch(() => {});
-      done(rec);
+      done(rec, undo);
     } catch (x) { fail(x.message); } finally { busy = false; }
   };
   pics(); hints();
@@ -253,7 +275,7 @@ async function okWithShortage(records) {
   const before = compute().results;
   const bad = compute(records).sells.find((s) => s.excess > (before.get(s.id)?.excess || 0));
   if (!bad) return true;
-  return ask('매수 기록이 모자랍니다', `${dateText(bad.date)} ${bad.stock} 매도 중 ${qtyText(bad.excess)}는 같은 계좌의 매수 기록이 없어 손익에서 빠집니다.`,
+  return ask('매수 기록이 모자라요', `${dateText(bad.date)} ${bad.stock} 매도 중 ${qtyText(bad.excess)}는 같은 계좌의 매수 기록이 없어 손익에서 빠져요.`,
     [[false, '돌아가서 확인하기', 'main'], [true, '그대로 저장하기']]);
 }
 
@@ -263,19 +285,19 @@ function openSheet(rec, type) {
   const name = C.TYPE_NAME[d.type];
   sheet.innerHTML = `<div class="head"><h2>${rec ? '기록 고치기' : d.type === 'div' ? '배당 적기' : '노트 사진 넣기'}</h2><button class="btn" data-x>닫기</button></div><div data-form></div>
     ${rec ? '<div class="btns"><button class="btn danger" data-del>이 기록 지우기</button></div>' : ''}`;
-  recordForm($('[data-form]', sheet), d, (r) => {
+  recordForm($('[data-form]', sheet), d, (r, undo) => {
     sheet.close(); render();
-    toast(rec ? '고친 내용을 저장했습니다.' : r.type === 'note' ? '보관함에 넣었습니다.' : `적었습니다: ${r.stock} 배당 ${cash(r.amount, r.cur)}`);
+    toast(rec ? '고친 내용을 저장했어요.' : r.type === 'note' ? '보관함에 넣었어요.' : doneText(r), undo);
   });
   $('[data-x]', sheet).onclick = () => sheet.close();
   if (rec) $('[data-del]', sheet).onclick = async () => {
     const what = rec.type === 'note' ? '노트 사진' : `${rec.stock} ${name} 기록`;
-    if (!(await ask('정말 지울까요?', `${dateText(rec.date)} ${what}을 지웁니다.${rec.photos.length && rec.type !== 'note' ? ' 붙인 사진도 지워집니다.' : ''} 되돌릴 수 없습니다.`, [[false, '지우지 않기', 'main'], [true, '지우기', 'danger']]))) return;
+    if (!(await ask('정말 지울까요?', `${dateText(rec.date)} ${what}을 지워요.${rec.photos.length && rec.type !== 'note' ? ' 붙인 사진도 지워져요.' : ''}`, [[false, '지우지 않기', 'main'], [true, '지우기', 'danger']]))) return;
     const records = S.state.records.filter((r) => r.id !== rec.id);
     if (!(await okWithShortage(records))) return;
-    try { S.commit({ records }); } catch (x) { await tell('지우지 못했습니다', x.message); return; }
-    S.dropUnusedPhotos().catch(() => {});
-    sheet.close(); render(); toast('지웠습니다.');
+    let undo;
+    try { undo = change(records); } catch (x) { await tell('지우지 못했어요', x.message); return; }
+    sheet.close(); render(); toast('지웠어요.', undo);
   };
   sheet.showModal(); sheet.scrollTop = 0;
 }
@@ -292,7 +314,7 @@ function row(r, result, showDate) {
 function backupInfo() {
   const { lastBackup, records } = S.state;
   const fresh = records.filter((r) => !lastBackup || r.updatedAt > lastBackup).length;
-  if (!lastBackup) return { text: '아직 백업한 적이 없습니다.', warn: records.length > 0, fresh };
+  if (!lastBackup) return { text: '아직 백업한 적이 없어요.', warn: records.length > 0, fresh };
   const t = new Date(lastBackup), ymd = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   const days = Math.round((new Date(today() + 'T00:00') - new Date(ymd + 'T00:00')) / 864e5);
   return { text: `마지막 백업: ${dateText(ymd)} (${days <= 0 ? '오늘' : days + '일 전'})`, warn: days >= 30 && fresh > 0, fresh };
@@ -305,7 +327,9 @@ function home() {
   const est = t.priced > 0;
   const card = (label, value, note) => `<div class="card"><dt>${label}</dt><dd><div class="big num" style="--n:${len(value)}">${value}</div>${note ? `<div class="small soft">${note}</div>` : ''}</dd></div>`;
   const withUsd = (v, text) => (trades().some(isUsd) && v ? `달러 ${text} 포함` : '');
-  view.innerHTML = `<dl class="cards">
+  const now = today(), m = +now.slice(5, 7) - 1, month = C.periodStats(trades(), res, 'month', now.slice(0, 4)), sum = month.realized[m] + month.dividend[m];
+  const hello = !trades().length ? '첫 거래를 적어 볼까요?' : sum > 0 ? `이번 달<br><b class="num up">${won(sum)}</b> 벌었어요` : sum < 0 ? `이번 달<br><b class="num down">${won(-sum)}</b> 손실이에요` : '이번 달 손익은<br>아직 없어요';
+  view.innerHTML = `<p class="hello">${hello}</p><dl class="cards">
     ${card('총투자금', won(t.cost), withUsd(t.usdCost, C.usd(t.usdCost)))}
     ${card(est ? '추정 평가금' : '기록 기준 잔고', won(t.value), est && t.priced < t.holding ? `보유 ${t.holding}종목 중 ${t.priced}종목만 현재가 반영` : '')}
     ${card('실현손익', money(t.realized), withUsd(t.usdRealized, C.signedUsd(t.usdRealized)))}
@@ -313,9 +337,9 @@ function home() {
   </dl>
   <div class="btns"><a class="btn main" href="#/log">+ 매수/매도 적기</a><button class="btn" data-act="new-div">+ 배당 적기</button></div>
   <h2>최근 기록</h2>
-  ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없습니다.</p>'}
+  ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없어요.</p>'}
   <h2>백업</h2>
-  <div class="notice ${b.warn ? 'warn' : ''}"><p><b>${b.text}</b>${b.fresh ? `<br>백업하지 않은 기록이 ${b.fresh}건 있습니다.` : ''}</p>
+  <div class="notice ${b.warn ? 'warn' : ''}"><p><b>${b.text}</b>${b.fresh ? `<br>백업하지 않은 기록이 ${b.fresh}건 있어요.` : ''}</p>
   <a class="btn" href="#/box/backup">백업하러 가기</a></div>`;
 }
 
@@ -332,10 +356,10 @@ function log() {
     ${trades().length ? `<div class="filters"><label class="field full">찾기<input type="search" data-f="q" value="${esc(filter.q)}" placeholder="종목, 계좌, 메모"></label>
     ${sel('stock', '종목', stockList().map((s) => [s.key, s.name]))}${sel('account', '계좌', accounts().map((a) => [a, a]))}${sel('type', '구분', [['buy', '매수'], ['sell', '매도'], ['div', '배당']])}</div>` : ''}
     <div data-list></div>`;
-  recordForm($('[data-form]', view), logDraft, (r) => {
+  recordForm($('[data-form]', view), logDraft, (r, undo) => {
     logDraft = { ...blankDraft(r.type), date: r.date, dateAuto: r.date === today(), account: r.account };
     render(); scrollTo(0, 0); $('#title').focus({ preventScroll: true });
-    toast(`적었습니다: ${r.stock} ${qtyText(r.qty)} ${C.TYPE_NAME[r.type]}`);
+    toast(doneText(r), undo);
   });
   $$('[data-f]', view).forEach((el) => { el.oninput = () => { filter[el.dataset.f] = el.value; filter.limit = 40; logList(); }; });
   logList();
@@ -350,9 +374,9 @@ function logList() {
     if (r.date !== day) { html += `${day ? '</ul>' : ''}<p class="day">${dateText(r.date)} (${weekday(r.date)})</p><ul>`; day = r.date; }
     html += row(r, res);
   }
-  $('[data-list]', view).innerHTML = !trades().length ? '<p class="empty">아직 적은 기록이 없습니다.</p>'
+  $('[data-list]', view).innerHTML = !trades().length ? '<p class="empty">아직 적은 기록이 없어요.</p>'
     : `<div class="chips" style="align-items:center;justify-content:space-between;margin-bottom:.8rem"><b role="status">${hit.length}건</b><button class="chip" data-act="sort">${filter.asc ? '오래된 날짜부터' : '최근 날짜부터'} ⇅</button></div>
-      ${hit.length ? `<div class="list">${html}</ul></div>` : '<p class="empty">조건에 맞는 기록이 없습니다.</p>'}
+      ${hit.length ? `<div class="list">${html}</ul></div>` : '<p class="empty">조건에 맞는 기록이 없어요.</p>'}
       ${hit.length > filter.limit ? '<button class="btn wide" style="margin-top:14px" data-act="more">더 보기</button>' : ''}`;
 }
 
@@ -367,7 +391,7 @@ const rateText = (s) => (s.rate == null ? '<span class="small soft">수익률 �
 function stocks() {
   const list = [...compute().stocks.values()].sort((a, b) => (b.qty > 0) - (a.qty > 0) || b.valueK - a.valueK || (a.lastDate < b.lastDate ? 1 : -1));
   view.innerHTML = list.length ? `<ul>${list.map((s) => `<li><a class="stock" style="text-decoration:none;color:inherit" href="#/stock/${encodeURIComponent(s.key)}"><h2><span>${esc(s.name)} ›</span>${rateText(s)}</h2>${stockKV(s)}</a></li>`).join('')}</ul>`
-    : '<p class="empty">아직 적은 기록이 없습니다.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>';
+    : '<p class="empty">아직 적은 기록이 없어요.</p><div class="btns" style="margin-top:14px"><a class="btn main" href="#/log">+ 매수/매도 적기</a></div>';
 }
 function stock(key) {
   const res = compute(), s = res.stocks.get(key);
@@ -392,7 +416,7 @@ function stock(key) {
       if (us && v != null && !(fx >= 100 && fx < 10000)) { tell('환율을 확인해 주세요', '1달러가 몇 원인지 적어 주세요. 예: 1,380'); return; }
       if (us && v != null) change.usdRate = { rate: fx, date: today() };
       if (v == null) delete prices[key]; else prices[key] = { price: v, date: today() };
-      try { S.commit(change); render(); toast(v == null ? '현재가를 지웠습니다.' : '현재가를 저장했습니다.'); } catch (x) { tell('저장하지 못했습니다', x.message); }
+      try { S.commit(change); render(); toast(v == null ? '현재가를 지웠어요.' : '현재가를 저장했어요.'); } catch (x) { tell('저장하지 못했어요', x.message); }
     };
   }
   hydrate(view);
@@ -414,7 +438,7 @@ function stats() {
       <div><dt>실현손익 합계</dt><dd>${money(p.realizedSum)}</dd></div><div><dt>배당금 합계</dt><dd>${won(p.dividendSum)}</dd></div>
       <div><dt>승률</dt><dd>${p.winRate == null ? '—' : `${C.fmt(p.winRate * 100, 1)}%<span class="small">매도 ${p.count}번 중 이익 ${p.wins}번 · 손실 ${p.losses}번</span>`}</dd></div>
       <div><dt>최대 이익 거래</dt><dd>${deal(p.best)}</dd></div><div><dt>최대 손실 거래</dt><dd>${deal(p.worst)}</dd></div></dl>
-      ${skipped ? `<p class="flag">매수 기록이 모자란 매도 ${skipped}건은 모자란 수량만큼 손익에서 빠졌습니다.</p>` : ''}</div>
+      ${skipped ? `<p class="flag">매수 기록이 모자란 매도 ${skipped}건은 모자란 수량만큼 손익에서 빠졌어요.</p>` : ''}</div>
     <details><summary>숫자 표로 보기</summary><div class="scroll set" tabindex="0"><table><thead><tr><th scope="col">${month ? '월' : '연도'}</th><th scope="col">실현손익</th><th scope="col">배당금</th><th scope="col">누적 손익</th></tr></thead><tbody>
       ${p.keys.map((k, i) => `<tr><th scope="row">${name(k)}</th><td>${money(p.realized[i])}</td><td>${won(p.dividend[i])}</td><td>${p.cumulative[i] == null ? '—' : money(p.cumulative[i])}</td></tr>`).join('')}</tbody></table></div></details>`;
   const tick = (k) => (month ? String(+k.slice(5)) : p.keys.length > 6 ? `’${k.slice(2)}` : k);
@@ -476,14 +500,14 @@ function boxCal(el) {
     <div class="cal">${[...'일월화수목금토'].map((w) => `<div class="w">${w}</div>`).join('')}${'<div class="x"></div>'.repeat(first)}${cells.join('')}</div>
     <dl class="totals"><div class="card"><dt>${m}월 배당</dt><dd>${big(sum(inMonth))}</dd></div><div class="card"><dt>${y}년 배당 합계</dt><dd>${big(sum(divs.filter((r) => r.date.startsWith(y + '-'))))}</dd></div></dl>
     <h2>${cal.day ? dateText(cal.day) : `${m}월`} 입금 내역</h2>
-    ${list.length ? `<ul class="list">${list.map((r) => row(r, { results: new Map() }, true)).join('')}</ul>` : '<p class="empty">입금된 배당이 없습니다.</p>'}
+    ${list.length ? `<ul class="list">${list.map((r) => row(r, { results: new Map() }, true)).join('')}</ul>` : '<p class="empty">입금된 배당이 없어요.</p>'}
     ${cal.day && cal.day > today() ? '' : `<button class="btn main wide" style="margin-top:14px" data-act="new-div" ${cal.day ? `data-date="${cal.day}"` : ''}>+ ${cal.day ? `${+cal.day.slice(8)}일 ` : ''}배당 적기</button>`}`;
 }
 function boxNotes(el) {
   const items = [...S.state.records].sort(byDate).flatMap((r) => r.photos.map((p) => [r, p]));
   el.innerHTML = `<button class="btn main wide" data-act="new-note">+ 노트 사진 넣기</button><h2>모은 사진 ${items.length}장</h2>
     ${items.length ? `<div class="album">${items.map(([r, p]) => `<button data-act="photo" data-id="${esc(r.id)}" data-p="${esc(p)}"><img data-photo="${esc(p)}" alt=""><b>${esc(r.type === 'note' ? r.memo || '노트' : `${r.stock} ${C.TYPE_NAME[r.type]}`)}</b><br><span class="small">${dateText(r.date)}</span></button>`).join('')}</div>`
-    : '<p class="empty">아직 넣은 사진이 없습니다.</p>'}`;
+    : '<p class="empty">아직 넣은 사진이 없어요.</p>'}`;
   hydrate(el);
 }
 function boxBackup(el) {
@@ -498,14 +522,14 @@ function boxBackup(el) {
       ${s.feeOn ? `
       <form data-rates class="filters" style="margin:0"><label class="field">수수료율 (%)<input inputmode="decimal" name="feeRate" value="${s.feeRate}"></label><label class="field">매도 세율 (%)<input inputmode="decimal" name="taxRate" value="${s.taxRate}"></label><label class="field">미국 수수료율 (%)<input inputmode="decimal" name="usFeeRate" value="${s.usFeeRate}"></label><button class="btn full">비율 저장</button></form>
 ` : ''}</section>`;
-  const set = (settings) => { try { S.commit({ settings: { ...S.state.settings, ...settings } }); return true; } catch (x) { tell('저장하지 못했습니다', x.message); return false; } };
+  const set = (settings) => { try { S.commit({ settings: { ...S.state.settings, ...settings } }); return true; } catch (x) { tell('저장하지 못했어요', x.message); return false; } };
   $('[data-fee]', el).onchange = (e) => { set({ feeOn: e.target.checked }); render(); $('[data-fee]').focus({ preventScroll: true }); };
   const f = $('[data-rates]', el);
   if (f) f.onsubmit = (e) => {
     e.preventDefault();
     const a = C.parseNum(f.feeRate.value), t = C.parseNum(f.taxRate.value), u = C.parseNum(f.usFeeRate.value);
     if ([a, t, u].some((v) => v == null || v < 0 || v > 10)) { tell('비율을 확인해 주세요', '0에서 10 사이의 숫자로 적어 주세요. 예: 0.015'); return; }
-    if (set({ feeRate: a, taxRate: t, usFeeRate: u })) { render(); toast('비율을 저장했습니다.'); }
+    if (set({ feeRate: a, taxRate: t, usFeeRate: u })) { render(); toast('비율을 저장했어요.'); }
   };
   $('[data-import]', el).onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) importFile(file); };
 }
@@ -522,8 +546,8 @@ async function saveJSON(share) {
     const { text, now } = await S.makeBackup();
     if (share) await navigator.share({ files: [backupFile(text, shareable())] });
     else download(backupFile(text), `주식노트_백업_${today()}.json`);
-    S.commit({ lastBackup: now }); render(); toast(share ? '백업 파일을 보냈습니다.' : '백업 파일을 저장했습니다. 「다운로드」 폴더에서 확인하세요.');
-  } catch (x) { if (x.name !== 'AbortError') tell('백업하지 못했습니다', share ? '「백업 파일 저장」을 눌러 저장한 뒤 그 파일을 보내 주세요.' : x.message || '잠시 뒤 다시 해 주세요.'); }
+    S.commit({ lastBackup: now }); render(); toast(share ? '백업 파일을 보냈어요.' : '백업 파일을 저장했어요. 「다운로드」 폴더에서 확인하세요.');
+  } catch (x) { if (x.name !== 'AbortError') tell('백업하지 못했어요', share ? '「백업 파일 저장」을 눌러 저장한 뒤 그 파일을 보내 주세요.' : x.message || '잠시 뒤 다시 해 주세요.'); }
 }
 async function importFile(file) {
   try {
@@ -531,14 +555,14 @@ async function importFile(file) {
     // 한글 엑셀은 CSV를 CP949로 저장하는 경우가 많다.
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('euc-kr').decode(buf); }
     if (/^\ufeff?\s*\{/.test(text)) {
-      let b; try { b = S.readBackup(text); } catch (x) { throw new Error(x instanceof SyntaxError ? '파일이 깨져 있어 읽을 수 없습니다.' : x.message); }
+      let b; try { b = S.readBackup(text); } catch (x) { throw new Error(x instanceof SyntaxError ? '파일이 깨져 있어 읽을 수 없어요.' : x.message); }
       const last = b.records.reduce((m, r) => (r.date > m ? r.date : m), ''), at = b.exportedAt && new Date(b.exportedAt);
-      const head = `${at ? `백업한 날: ${at.getFullYear()}년 ${at.getMonth() + 1}월 ${at.getDate()}일\n` : ''}${last ? `가장 최근 기록: ${dateText(last)}\n` : ''}파일: 기록 ${b.records.length}건, 사진 ${b.photos.length}장\n지금 이 기기: 기록 ${S.state.records.length}건${b.skipped ? `\n\n읽을 수 없는 기록 ${b.skipped}건은 빠집니다.` : ''}`;
+      const head = `${at ? `백업한 날: ${at.getFullYear()}년 ${at.getMonth() + 1}월 ${at.getDate()}일\n` : ''}${last ? `가장 최근 기록: ${dateText(last)}\n` : ''}파일: 기록 ${b.records.length}건, 사진 ${b.photos.length}장\n지금 이 기기: 기록 ${S.state.records.length}건${b.skipped ? `\n\n읽을 수 없는 기록 ${b.skipped}건은 빠져요.` : ''}`;
       const how = S.state.records.length ? await ask('백업을 불러올까요?', head,
         [['merge', '지금 기록에 합치기', 'main'], ['replace', '지금 기록을 지우고 바꾸기', 'danger'], [null, '그만두기']])
         : await ask('백업을 불러올까요?', head, [['replace', '불러오기', 'main'], [null, '그만두기']]);
       if (!how) return;
-      await S.restore(b, how); logDraft = null; applySize(); render(); toast('불러왔습니다.');
+      await S.restore(b, how); logDraft = null; applySize(); render(); toast('불러왔어요.');
       return;
     }
     const { records, errors } = C.fromCSV(text, S.newId);
@@ -549,11 +573,11 @@ async function importFile(file) {
       if (!o) added++; else if (same(o, r)) continue; else { changed++; r.photos = o.photos; r.createdAt = o.createdAt; }
       now.set(r.id, r);
     }
-    const bad = errors.length ? `\n\n읽지 못한 줄 ${errors.length}개는 빠집니다.\n${errors.slice(0, 5).map((e) => `${e.line}번째 줄: ${e.why}`).join('\n')}` : '';
-    if (!added && !changed) { await tell('불러올 새 기록이 없습니다', `파일의 내용이 지금 기록과 같습니다.${bad}`); return; }
-    if (!(await ask('표를 불러올까요?', `새 기록 ${added}건을 더하고, 달라진 기록 ${changed}건을 파일 내용으로 바꿉니다.${bad}`, [[true, '불러오기', 'main'], [false, '그만두기']]))) return;
-    S.commit({ records: [...now.values()] }); render(); toast(`${added + changed}건을 불러왔습니다.`);
-  } catch (x) { tell('불러오지 못했습니다', x.message || '파일을 확인해 주세요.'); }
+    const bad = errors.length ? `\n\n읽지 못한 줄 ${errors.length}개는 빠져요.\n${errors.slice(0, 5).map((e) => `${e.line}번째 줄: ${e.why}`).join('\n')}` : '';
+    if (!added && !changed) { await tell('불러올 새 기록이 없어요', `파일의 내용이 지금 기록과 같아요.${bad}`); return; }
+    if (!(await ask('표를 불러올까요?', `새 기록 ${added}건을 더하고, 달라진 기록 ${changed}건을 파일 내용으로 바꿔요.${bad}`, [[true, '불러오기', 'main'], [false, '그만두기']]))) return;
+    S.commit({ records: [...now.values()] }); render(); toast(`${added + changed}건을 불러왔어요.`);
+  } catch (x) { tell('불러오지 못했어요', x.message || '파일을 확인해 주세요.'); }
 }
 
 /* ---------- 이동과 누르기 ---------- */
@@ -563,7 +587,7 @@ function help() {
   const show = (q) => {
     const hit = findHelp(q);
     $('[data-help]', view).innerHTML = hit.length ? hit.map(([t, body]) => `<details class="help" ${q.trim() && hit.length <= 3 ? 'open' : ''}><summary>${esc(t)}</summary><ul>${body.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>`).join('')
-      : '<p class="empty" role="status" style="margin-top:12px">찾는 내용이 없습니다.</p>';
+      : '<p class="empty" role="status" style="margin-top:12px">찾는 내용이 없어요.</p>';
   };
   $('input', view).oninput = (e) => show(e.target.value);
   show('');
@@ -578,7 +602,7 @@ function route() {
 }
 function render() {
   if (S.blocked) {
-    view.innerHTML = '<p class="notice warn"><b>브라우저가 저장을 막아 두어 기록할 수 없습니다.</b>크롬 설정의 「사이트 설정」에서 쿠키와 사이트 데이터 저장을 허용한 뒤 다시 열어 주세요.</p>';
+    view.innerHTML = '<p class="notice warn"><b>브라우저가 저장을 막아 두어 기록할 수 없어요.</b>크롬 설정의 「사이트 설정」에서 쿠키와 사이트 데이터 저장을 허용한 뒤 다시 열어 주세요.</p>';
     return;
   }
   const [name, arg] = route(), y = scrollY;
@@ -602,9 +626,9 @@ const acts = {
   month: (b) => { const [y, m] = cal.ym.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.v, 1); cal.ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; cal.day = null; render(); },
   day: (b) => { cal.day = cal.day === b.dataset.v ? null : b.dataset.v; render(); },
   box: (b) => { location.hash = '#/box/' + b.dataset.v; },
-  size: (b) => { try { S.commit({ settings: { ...S.state.settings, fontSize: b.dataset.v } }); applySize(); render(); } catch (x) { tell('저장하지 못했습니다', x.message); } },
+  size: (b) => { try { S.commit({ settings: { ...S.state.settings, fontSize: b.dataset.v } }); applySize(); render(); } catch (x) { tell('저장하지 못했어요', x.message); } },
   'save-json': () => saveJSON(false), 'share-json': () => saveJSON(true),
-  'save-csv': () => { download(new Blob([C.toCSV(S.state.records)], { type: 'text/csv;charset=utf-8' }), `주식노트_표_${today()}.csv`); toast('엑셀용 표를 저장했습니다. 사진은 들어 있지 않습니다.'); },
+  'save-csv': () => { download(new Blob([C.toCSV(S.state.records)], { type: 'text/csv;charset=utf-8' }), `주식노트_표_${today()}.csv`); toast('엑셀용 표를 저장했어요. 사진은 들어 있지 않아요.'); },
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -622,4 +646,6 @@ S.onOtherTab(() => { applySize(); if (!$('dialog[open]')) render(); });
 sheet.addEventListener('close', () => { sheet.innerHTML = ''; });
 
 applySize(); render();
+// 지우거나 뺀 사진은 되돌리기를 위해 남겨 두었다가, 다음에 앱을 열 때 정리한다.
+if (!S.blocked) S.dropUnusedPhotos().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

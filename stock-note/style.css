@@ -1,3 +1,5 @@
+@font-face{font-family:"StockNote Gothic";src:url(fonts/regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"StockNote Gothic";src:url(fonts/bold.woff2) format("woff2");font-weight:700;font-display:swap}
 :root{
   color-scheme:light;
   --paper:#EEF3EE; --sheet:#fff; --rule:#C3D2C8; --hair:#DEE7E0;
@@ -10,7 +12,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;
-  font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",system-ui,sans-serif;
+  font-family:"StockNote Gothic","Nanum Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",system-ui,sans-serif;
   -webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button,a,select,summary,label{touch-action:manipulation}
@@ -24,7 +26,7 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .top{display:flex;align-items:center;gap:.8rem;padding:calc(.8rem + env(safe-area-inset-top)) 1rem .6rem}
 .back{border:0;background:none;color:var(--green);font-weight:700;min-height:48px;padding:0 .6rem 0 0;white-space:nowrap}
 .helplink{margin-left:auto;display:flex;align-items:center;min-height:48px;padding:0 .2rem 0 .8rem;color:var(--green);font-weight:700;white-space:nowrap}
-.help{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:0 1rem;margin-top:12px}
+.help{background:var(--sheet);border-radius:16px;padding:0 1rem;margin-top:12px}
 .help ul{padding-bottom:1rem;display:grid;gap:.5rem}
 #view{padding:0 1rem calc(8rem + env(safe-area-inset-bottom))}
 #view>:first-child{margin-top:.2rem}
@@ -42,7 +44,7 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .tabs :focus-visible{outline-offset:-4px}
 
 /* 버튼 */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:56px;padding:.5rem 1.1rem;border:2px solid var(--green);border-radius:10px;
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:56px;padding:.5rem 1.1rem;border:2px solid var(--green);border-radius:14px;
   background:var(--sheet);color:var(--green);font-weight:700;text-align:center;text-decoration:none}
 .btn.main{background:var(--green);color:#fff}
 .btn.danger{border-color:var(--ink);color:var(--ink)}
@@ -50,15 +52,17 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:14px}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .chip{min-height:46px;padding:.2rem .9rem;border:1.5px solid var(--rule);border-radius:23px;background:var(--sheet);font-weight:600}
-.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:2px solid var(--green);border-radius:10px;overflow:hidden;background:var(--sheet)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:2px solid var(--green);border-radius:14px;overflow:hidden;background:var(--sheet)}
 .seg button{border:0;background:none;min-height:54px;padding:.2rem .3rem;font-weight:700;color:var(--green)}
 .seg button+button{border-left:2px solid var(--green)}
 .seg button[aria-pressed=true]{background:var(--green);color:#fff}
 .seg :focus-visible{outline-offset:-5px}
 
 /* 요약 */
+.hello{font-size:1.45rem;font-weight:700;line-height:1.45;padding:.4rem 0 1.3rem;letter-spacing:-.02em}
+.hello b{font-size:min(2.1rem,10vw)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:12px}
-.card{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:.8rem 1rem}
+.card{background:var(--sheet);border-radius:16px;padding:1rem 1.1rem}
 .card dt{font-weight:600}
 .card dd{container-type:inline-size}
 /* 금액 자릿수(--n)에 맞춰 줄여 큰 금액도 한 줄에 다 보이게 한다 */
@@ -126,7 +130,7 @@ li+li>.row{border-top:1px solid var(--rule)}
 .filters .full{grid-column:1/-1}
 
 /* 종목 */
-.stock{display:block;width:100%;text-align:left;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1rem}
+.stock{display:block;width:100%;text-align:left;background:var(--sheet);border-radius:16px;padding:1rem}
 li+li>.stock{margin-top:14px}
 .stock h2{margin-top:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 1rem;font-size:1.25rem;margin-bottom:.4rem}
 .kv{display:grid;grid-template-columns:1fr}
@@ -139,7 +143,7 @@ li+li>.stock{margin-top:14px}
 .step button{min-width:64px;min-height:54px;border:2px solid var(--green);border-radius:10px;background:var(--sheet);color:var(--green);font-weight:800;font-size:1.3rem}
 .step button:disabled{border-color:var(--rule);color:var(--soft);cursor:default}
 .step strong{font-size:1.3rem;text-align:center}
-.chart{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:.9rem .8rem;margin-top:14px}
+.chart{background:var(--sheet);border-radius:16px;padding:.9rem .8rem;margin-top:14px}
 .chart h2{font-size:1.08rem;margin:0}
 .chart .read{min-height:1.9rem;font-weight:700}
 .chart svg{display:block;width:100%;overflow:visible}
@@ -167,7 +171,7 @@ summary::before{content:"▸";margin-right:.5rem} details[open]>summary::before{
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8.2rem),1fr));gap:16px}
 .album button{border:1px solid var(--rule);background:var(--sheet);border-radius:8px;padding:6px 6px .6rem;text-align:left;width:100%}
 .album img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border-radius:4px;background:var(--wash);margin-bottom:.4rem}
-.set{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1rem;display:grid;gap:.9rem}
+.set{background:var(--sheet);border-radius:16px;padding:1rem;display:grid;gap:.9rem}
 .set+.set{margin-top:14px} .set h2{font-size:1.1rem;margin:0}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-weight:700;min-height:54px;cursor:pointer}
 .switch input{appearance:none;flex:none;width:68px;height:38px;border-radius:19px;background:#7E9186;position:relative;margin:0;cursor:pointer}
@@ -193,3 +197,6 @@ dialog::backdrop{background:#0B1510B3}
 #toast{position:fixed;inset:auto 1rem calc(90px + env(safe-area-inset-bottom));margin:auto;max-width:36rem;width:fit-content;background:var(--ink);color:#fff;font-weight:700;
   padding:.8rem 1.2rem;border-radius:10px;z-index:9;border:0}
 #toast:empty{display:none}
+#toast{display:flex;align-items:center;gap:.8rem}
+#toast button{flex:none;min-height:44px;padding:0 .9rem;border:1.5px solid #fff;border-radius:10px;background:none;color:#fff;font-weight:700}
+#toast button:focus-visible{outline-color:#fff}

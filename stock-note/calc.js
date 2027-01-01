@@ -269,7 +269,7 @@ export function fromCSV(text, makeId, now = Date.now()) {
     stock: col('종목', '종목명', '종목코드'), qty: col('수량', '거래수량'), price: col('단가', '거래단가', '가격'),
     amount: col('금액', '배당금', '거래금액'), cur: col('통화', '통화코드'), fx: col('환율', '적용환율'), fee: col('수수료'), tax: col('세금'), memo: col('메모'), id: col('기록번호'),
   };
-  if (c.date < 0 || c.type < 0 || c.stock < 0) throw new Error('첫 줄에 날짜·구분·종목 칸이 있어야 합니다.');
+  if (c.date < 0 || c.type < 0 || c.stock < 0) throw new Error('첫 줄에 날짜·구분·종목 칸이 있어야 해요.');
   const records = [], errors = [];
   rows.forEach((row, i) => {
     const get = (k) => (c[k] < 0 ? '' : (row[c[k]] ?? '').trim());
@@ -291,18 +291,18 @@ export function fromCSV(text, makeId, now = Date.now()) {
 }
 
 export function invalidReason(r) {
-  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) return '형식이 다릅니다';
-  if (!Object.hasOwn(TYPE_NAME, r.type)) return '구분(매수/매도/배당)을 알 수 없습니다';
-  if (typeof r.date !== 'string' || parseDate(r.date) !== r.date || r.date < '1950' || r.date > '2100') return '날짜가 올바르지 않습니다';
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) return '형식이 달라요';
+  if (!Object.hasOwn(TYPE_NAME, r.type)) return '구분(매수/매도/배당)을 알 수 없어요';
+  if (typeof r.date !== 'string' || parseDate(r.date) !== r.date || r.date < '1950' || r.date > '2100') return '날짜가 올바르지 않아요';
   if (r.type === 'note') return null;
-  if (typeof r.stock !== 'string' || !r.stock) return '종목이 비어 있습니다';
+  if (typeof r.stock !== 'string' || !r.stock) return '종목이 비어 있어요';
   const pos = (v) => Number.isFinite(v) && v > 0;
-  if (r.cur != null && r.cur !== 'USD') return '통화를 알 수 없습니다';
-  if (isUsd(r) && !pos(r.fx)) return '달러 거래의 환율이 비어 있습니다';
-  if (r.type === 'div') return pos(r.amount) ? null : '배당금이 올바르지 않습니다';
-  if (!pos(r.qty)) return '수량이 올바르지 않습니다';
-  if (!Number.isFinite(r.price) || r.price < 0) return '단가가 올바르지 않습니다';
-  for (const f of ['fee', 'tax']) if (r[f] != null && !(Number.isFinite(r[f]) && r[f] >= 0)) return '수수료·세금이 올바르지 않습니다';
+  if (r.cur != null && r.cur !== 'USD') return '통화를 알 수 없어요';
+  if (isUsd(r) && !pos(r.fx)) return '달러 거래의 환율이 비어 있어요';
+  if (r.type === 'div') return pos(r.amount) ? null : '배당금이 올바르지 않아요';
+  if (!pos(r.qty)) return '수량이 올바르지 않아요';
+  if (!Number.isFinite(r.price) || r.price < 0) return '단가가 올바르지 않아요';
+  for (const f of ['fee', 'tax']) if (r[f] != null && !(Number.isFinite(r[f]) && r[f] >= 0)) return '수수료·세금이 올바르지 않아요';
   return null;
 }
 

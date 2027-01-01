@@ -20,7 +20,7 @@ function load() {
 export function reload() { state = load(); }
 
 function sanitize(d) {
-  if (!d || !Array.isArray(d.records)) throw new Error('이 앱의 백업 파일이 아닙니다.');
+  if (!d || !Array.isArray(d.records)) throw new Error('이 앱의 백업 파일이 아니에요.');
   const s = d.settings || {}, rate = (v, def) => (Number.isFinite(v) && v >= 0 && v < 100 ? v : def);
   const prices = Object.create(null);
   for (const [k, p] of Object.entries(d.prices || {})) {
@@ -43,7 +43,7 @@ function sanitize(d) {
 export function commit(change) {
   const next = { ...state, ...change };
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {
-    throw new Error('저장 공간이 부족해 저장하지 못했습니다. 백업 후 공간을 비워 주세요.');
+    throw new Error('저장 공간이 부족해 저장하지 못했어요. 백업 후 공간을 비워 주세요.');
   }
   state = next;
   navigator.storage?.persist?.().catch(() => {});
@@ -90,7 +90,7 @@ export async function shrink(file) {
     const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
     if (!blob) throw 0;
     return blob;
-  } catch { throw new Error('이 사진은 열 수 없습니다. 다른 사진을 골라 주세요.'); } finally { URL.revokeObjectURL(url); }
+  } catch { throw new Error('이 사진은 열 수 없어요. 다른 사진을 골라 주세요.'); } finally { URL.revokeObjectURL(url); }
 }
 
 /* ---------- 백업 ---------- */
@@ -111,7 +111,7 @@ export async function makeBackup() {
 }
 export function readBackup(text) {
   const d = JSON.parse(text);
-  if (d?.app !== 'stock-note') throw new Error('이 앱의 백업 파일이 아닙니다.');
+  if (d?.app !== 'stock-note') throw new Error('이 앱의 백업 파일이 아니에요.');
   const clean = sanitize(d);
   const photos = Object.entries(d.photos || {}).map(([id, u]) => ({ id, blob: toBlob(String(u)) })).filter((p) => p.blob);
   return { ...clean, photos, exportedAt: Number(d.exportedAt) || null, skipped: d.records.length - clean.records.length };
