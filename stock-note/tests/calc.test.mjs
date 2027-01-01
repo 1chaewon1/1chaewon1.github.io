@@ -143,3 +143,18 @@ test('계좌 이름', () => {
   assert.equal(c.sameAccount('새 계좌', all), '새 계좌');
   assert.deepEqual([[], [all[0]], all.slice(0, 2), all.slice(1)].map((p) => c.accountsText(p, all)), ['전체 계좌 3개', '박채원 키움', '박채원 계좌 2개', '박채원·김민지 계좌 2개']);
 });
+
+test('CSV: 줄을 복사해 기록번호가 겹치면 원래 기록은 두고 새 거래로 더함', () => {
+  const old = { id: 'a', type: 'buy', date: '2026-12-01', account: 'K', stock: '삼성전자', qty: 10, price: 70000, memo: '', photos: ['p'], createdAt: 1, updatedAt: 1 };
+  const [head, line] = c.toCSV([old]).trim().split('\r\n'), copy = line.replace('12-01', '12-20').replace(',10,70000', ',3,80000');
+  let n = 0; const id = () => 'new' + ++n;
+  for (const rows of [[line, copy], [copy, line]]) {
+    const m = c.mergeCSV([old], c.fromCSV([head, ...rows].join('\r\n'), id).records, new Set(), id);
+    assert.deepEqual([m.added, m.changed, m.records.length], [1, 0, 2]);
+    assert.deepEqual(m.records[0], old);
+    assert.equal(m.records[1].qty, 3);
+    // 같은 파일을 다시 불러와도 또 늘지 않는다
+    const again = c.mergeCSV(m.records, c.fromCSV([head, ...rows].join('\r\n'), id).records, new Set(), id);
+    assert.deepEqual([again.added, again.changed, again.skipped], [0, 0, 1]);
+  }
+});
