@@ -8,7 +8,7 @@
   MAIL_TO              (선택) 받는 주소. 없으면 GMAIL_ADDRESS 로 나에게 보냄
 
 사용법:
-  python scripts/morning_digest.py --wait 50  # 오늘자가 올라올 때까지 최대 50분 기다렸다가 발송
+  python scripts/morning_digest.py --until 09:30  # 오늘자가 올라올 때까지 한국시간 09:30 까지 기다렸다가 발송
   python scripts/morning_digest.py --force    # 오늘자가 아니어도 가장 최근 것 발송
   python scripts/morning_digest.py --list     # 네이버에서 찾은 글 목록만 출력(디버그)
   python scripts/morning_digest.py --dry-run  # 메일 발송 없이 결과만 출력
@@ -28,85 +28,55 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from urllib.parse import urljoin
 
 import requests
-from bs4 import BeautifulSoup
 
 KST = dt.timezone(dt.timedelta(hours=9))
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
-# 네이버 증권 리서치 목록 페이지들. 모닝코멘트가 올라오는 곳을 모두 훑는다.
-LIST_URLS = [
-    "https://finance.naver.com/research/market_info_list.naver",
-    "https://finance.naver.com/research/invest_list.naver",
-    "https://finance.naver.com/research/economy_list.naver",
-]
-PAGES_PER_LIST = 2
+# 네이버 증권 리서치 '시황정보' 목록. KB 모닝코멘트는 여기에 올라온다.
+# (예전 finance.naver.com/research/*_list.naver 는 2026년에 stock.naver.com 으로 옮겨져 표가 없다.)
+API_URL = "https://stock.naver.com/api/stockSecurity/researches/v2/market"
+LIST_SIZE = 50
+POLL_FROM = dt.time(8, 20)  # 이보다 일찍 시작하면 네이버에 묻지 않고 기다린다
+POLL_EVERY = 300
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 
 
 # ───────────────────────── 1. 네이버에서 수집 ─────────────────────────
+class SourceChanged(RuntimeError):
+    """네이버 응답 모양이 예상과 다름. 기다려도 해결되지 않으므로 바로 실패시킨다."""
+
+
 @dataclass
 class Report:
     title: str
     broker: str
-    date: dt.date | None
-    pdf_url: str | None
-    detail_url: str | None
+    date: dt.date
+    nid: str
 
 
-def _parse_date(text: str) -> dt.date | None:
-    m = re.search(r"(\d{2,4})[.\-/](\d{1,2})[.\-/](\d{1,2})", text)
-    if not m:
-        return None
-    y, mo, d = (int(x) for x in m.groups())
-    if y < 100:
-        y += 2000
+def get_json(url: str, **params) -> dict:
+    r = requests.get(url, params=params, headers=UA, timeout=30)
+    r.raise_for_status()
     try:
-        return dt.date(y, mo, d)
-    except ValueError:
-        return None
+        return r.json()
+    except ValueError as e:
+        raise SourceChanged(f"JSON 이 아닌 응답: {r.url}") from e
 
 
-def parse_list(html: str, base_url: str) -> list[Report]:
-    soup = BeautifulSoup(html, "html.parser")
-    out: list[Report] = []
-    for tr in soup.select("table tr"):
-        tds = tr.find_all("td")
-        if len(tds) < 3:
-            continue
-        link = next((a for a in tr.find_all("a", href=True) if a.get_text(strip=True)), None)
-        if not link:
-            continue
-        pdf = next(
-            (urljoin(base_url, a["href"]) for a in tr.find_all("a", href=True)
-             if ".pdf" in a["href"].lower() or "pstatic.net/stock-research" in a["href"]),
-            None,
-        )
-        title = link.get_text(" ", strip=True)
-        texts = [td.get_text(" ", strip=True) for td in tds]
-        broker = next((t for t in texts[1:] if t and t != title and not _parse_date(t) and not t.isdigit()), "")
-        date = next((d for d in (_parse_date(t) for t in texts) if d), None)
-        out.append(Report(title, broker, date, pdf, urljoin(base_url, link["href"])))
+def parse_reports(data: dict) -> list[Report]:
+    try:
+        out = [Report(x["title"].strip(), x["brokerName"], dt.date.fromisoformat(x["writeDate"]),
+                      str(x["nid"])) for x in data["items"]]
+    except (KeyError, TypeError, AttributeError, ValueError) as e:
+        raise SourceChanged(f"목록 형식이 바뀌었습니다: {e!r}") from e
+    if not out:
+        raise SourceChanged("목록이 비어 있습니다(0건).")
     return out
 
 
-def fetch_html(url: str) -> str:
-    r = requests.get(url, headers=UA, timeout=30)
-    r.raise_for_status()
-    r.encoding = "euc-kr"
-    return r.text
-
-
 def collect_reports() -> list[Report]:
-    found: list[Report] = []
-    for base in LIST_URLS:
-        for page in range(1, PAGES_PER_LIST + 1):
-            try:
-                found += parse_list(fetch_html(f"{base}?page={page}"), base)
-            except requests.RequestException as e:
-                print(f"[warn] {base} p{page}: {e}", file=sys.stderr)
-    return found
+    return parse_reports(get_json(API_URL, index=0, size=LIST_SIZE))
 
 
 def is_kb_morning(r: Report) -> bool:
@@ -114,14 +84,10 @@ def is_kb_morning(r: Report) -> bool:
 
 
 def resolve_pdf(r: Report) -> str:
-    if r.pdf_url:
-        return r.pdf_url
-    if r.detail_url:  # 목록에 PDF 링크가 없으면 상세 페이지에서 찾는다
-        soup = BeautifulSoup(fetch_html(r.detail_url), "html.parser")
-        for a in soup.find_all("a", href=True):
-            if ".pdf" in a["href"].lower() or "pstatic.net/stock-research" in a["href"]:
-                return urljoin(r.detail_url, a["href"])
-    raise RuntimeError(f"PDF 링크를 찾지 못했습니다: {r.title} ({r.detail_url})")
+    url = get_json(f"{API_URL}/{r.nid}").get("attachUrl")
+    if not url:
+        raise SourceChanged(f"PDF 링크를 찾지 못했습니다: {r.title} ({r.nid})")
+    return url
 
 
 def pdf_text(url: str) -> str:
@@ -139,7 +105,7 @@ PROMPT = """당신은 경제 공부를 막 시작한 사람을 돕는 친절한 
 독자는 경제 초보자입니다. 용어는 반드시 쉬운 말로 풀고, 숫자는 "그래서 좋은 소식/나쁜 소식 중 무엇인가"까지 말해 주세요.
 투자 권유는 하지 말고, 원문에 없는 수치는 지어내지 마세요. 확실하지 않으면 그렇게 말하세요.
 
-다음 구조의 JSON만 출력하세요(코드블록 금지):
+다음 구조의 JSON으로 답하세요:
 {
  "one_line": "오늘 시장을 한 문장으로 (60자 이내)",
  "key_points": ["카톡용 핵심 3줄, 각 45자 이내", "...", "..."],
@@ -158,17 +124,37 @@ PROMPT = """당신은 경제 공부를 막 시작한 사람을 돕는 친절한 
 """
 
 
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def _list(item: dict) -> dict:
+    return {"type": "array", "items": item}
+
+
+_S = {"type": "string"}
+_FACTS = _list(_obj(fact=_S, explain=_S))
+SCHEMA = _obj(
+    one_line=_S,
+    key_points=_list(_S),
+    step1=_obj(macro=_FACTS, earnings=_FACTS, theme=_FACTS),
+    step2=_list(_obj(headline=_S, thought=_S, why=_S)),
+    glossary=_list(_obj(term=_S, meaning=_S)),
+    todays_question=_S,
+)
+
+
 def explain(text: str) -> dict:
     import anthropic
-    client = anthropic.Anthropic()
-    msg = client.messages.create(
+    msg = anthropic.Anthropic().messages.create(
         model=CLAUDE_MODEL,
-        max_tokens=6000,
+        max_tokens=16000,  # 생각하는 분량도 여기에 포함되므로 넉넉하게
+        output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
         messages=[{"role": "user", "content": PROMPT + text[:30000]}],
     )
-    raw = "".join(b.text for b in msg.content if b.type == "text").strip()
-    raw = re.sub(r"^```(?:json)?|```$", "", raw, flags=re.M).strip()
-    return json.loads(raw)
+    if msg.stop_reason != "end_turn":
+        raise RuntimeError(f"Claude 답변이 끝까지 오지 않았습니다: {msg.stop_reason}")
+    return json.loads([b.text for b in msg.content if b.type == "text"][-1])
 
 
 def render_email(d: dict, r: Report, pdf_url: str, date: dt.date) -> tuple[str, str, str]:
@@ -227,18 +213,42 @@ def send_mail(subject: str, text: str, html: str):
 
 
 # ───────────────────────── main ─────────────────────────
-def find_today(today: dt.date, force: bool, wait_min: int):
-    """오늘자 KB 모닝코멘트를 찾는다. 아직 안 올라왔으면 wait_min 분까지 5분 간격으로 재시도."""
-    deadline = time.time() + wait_min * 60
+def missing_secrets(dry_run: bool) -> list[str]:
+    need = ["ANTHROPIC_API_KEY"] + ([] if dry_run else ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"])
+    return [k for k in need if not os.environ.get(k, "").strip()]
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(KST)
+
+
+def find_today(force: bool, until: dt.time | None) -> Report | None:
+    """가장 최근 KB 모닝코멘트. 오늘자가 아직 없으면 until(한국시간)까지 5분 간격으로 다시 본다."""
+    today = now().date()
+    if until and not force and now().time() < POLL_FROM:
+        start = dt.datetime.combine(today, POLL_FROM, KST)
+        print(f"{POLL_FROM:%H:%M} 까지 기다립니다.", flush=True)
+        time.sleep(max(0, (start - now()).total_seconds()))
     while True:
-        reports = collect_reports()
-        cands = sorted((r for r in reports if is_kb_morning(r)), key=lambda r: r.date or dt.date.min, reverse=True)
-        if cands and (force or cands[0].date == today):
-            return cands[0], reports
-        if time.time() >= deadline:
-            return (cands[0] if cands else None), reports
-        print(f"아직 오늘자가 없습니다. 5분 후 재시도... (수집 {len(reports)}건)")
-        time.sleep(300)
+        last, error = None, None
+        try:
+            last = max(filter(is_kb_morning, collect_reports()), key=lambda r: r.date, default=None)
+            if last and (force or last.date == today):
+                return last
+        except requests.RequestException as e:  # 잠깐의 접속 오류는 기다리면 풀릴 수 있다
+            error = e
+            print(f"[warn] 네이버 접속 실패: {e}", file=sys.stderr)
+        if not until or now().time() >= until:
+            if error:
+                raise error
+            return last
+        print("아직 오늘자가 없습니다. 5분 후 다시 봅니다.", flush=True)
+        time.sleep(POLL_EVERY)
+
+
+def fail(msg: str, code: int) -> int:
+    print(f"::error::{msg}" if os.environ.get("GITHUB_ACTIONS") else msg, file=sys.stderr)
+    return code
 
 
 def main() -> int:
@@ -246,36 +256,39 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="오늘자가 아니어도 가장 최근 글 처리")
     ap.add_argument("--list", action="store_true", help="수집된 글 목록만 출력")
     ap.add_argument("--dry-run", action="store_true", help="메일 발송 없이 결과만 출력")
-    ap.add_argument("--wait", type=int, default=0, help="오늘자가 없으면 최대 N분 기다림")
+    ap.add_argument("--until", type=dt.time.fromisoformat, help="오늘자가 없으면 이 시각(한국시간 HH:MM)까지 기다림")
     ap.add_argument("--pdf-url", help="네이버 수집을 건너뛰고 이 PDF 로 처리(테스트용)")
     a = ap.parse_args()
 
-    today = dt.datetime.now(KST).date()
-    if a.pdf_url:
-        rep, pdf_url = Report("KB 리서치 모닝코멘트(수동)", "KB증권", today, a.pdf_url, None), a.pdf_url
-    else:
+    if not a.list and (miss := missing_secrets(a.dry_run)):
+        return fail(f"GitHub Secrets 가 비어 있습니다: {', '.join(miss)} (등록 방법은 SETUP.md)", 2)
+    try:
         if a.list:
             reports = collect_reports()
             for r in reports:
-                print(f"{r.date} | {r.broker} | {r.title} | pdf={'O' if r.pdf_url else 'X'}")
+                print(f"{r.date} | {r.broker} | {r.title}")
             print(f"총 {len(reports)}건, 그중 KB 모닝코멘트 {sum(map(is_kb_morning, reports))}건")
             return 0
-        rep, reports = find_today(today, a.force, a.wait)
-        if rep is None:
-            print("KB 모닝코멘트를 찾지 못했습니다. `--list` 로 수집 결과를 확인하세요."
-                  + (" (네이버 접속 자체가 안 된 듯)" if not reports else ""), file=sys.stderr)
-            return 1
-        if rep.date != today and not a.force:
-            print(f"오늘({today}) 자료가 없습니다 (최신: {rep.date}). 휴장일이거나 미게시. 종료.")
-            return 0
-        pdf_url = resolve_pdf(rep)
-
-    text = pdf_text(pdf_url)
+        today = now().date()
+        if a.pdf_url:
+            rep, pdf_url = Report("KB 리서치 모닝코멘트(수동)", "KB증권", today, ""), a.pdf_url
+        else:
+            rep = find_today(a.force, a.until)
+            if rep is None:
+                return fail(f"최근 글 {LIST_SIZE}건 안에 KB 모닝코멘트가 없습니다. 제목이 바뀌었는지 `--list` 로 확인하세요.", 1)
+            if rep.date != today and not a.force:
+                print(f"오늘({today}) 자료가 없습니다 (최신: {rep.date}). 휴장일이거나 미게시. 종료.")
+                return 0
+            pdf_url = resolve_pdf(rep)
+        text = pdf_text(pdf_url)
+    except SourceChanged as e:
+        return fail(f"네이버 리서치 페이지가 바뀐 것 같습니다: {e}", 1)
+    except requests.RequestException as e:
+        return fail(f"네이버 접속 실패: {e}", 1)
     if len(text) < 200:
-        print("PDF 에서 텍스트를 거의 못 뽑았습니다(이미지 PDF?).", file=sys.stderr)
-        return 3
+        return fail("PDF 에서 텍스트를 거의 못 뽑았습니다(이미지 PDF?).", 3)
     d = explain(text)
-    subject, body_t, body_h = render_email(d, rep, pdf_url, rep.date or today)
+    subject, body_t, body_h = render_email(d, rep, pdf_url, rep.date)
     if a.dry_run:
         print(subject, body_t, sep="\n\n")
         return 0
