@@ -378,25 +378,35 @@ function backupInfo() {
   return { text: `마지막 백업: ${dateText(ymd)} (${days <= 0 ? '오늘' : days + '일 전'})`, warn: days >= 30 && fresh > 0, fresh };
 }
 
+/* ---------- 계좌 고르기 (요약·통계 공용) ---------- */
+let pickedAcc = ''; // 빈 값이면 전체. 앱을 새로 열면 늘 전체부터 보여 준다.
+const pickedTrades = () => trades().filter((r) => !pickedAcc || r.account === pickedAcc);
+/** 계좌가 둘 이상일 때만 나온다. 없어진 계좌가 골라져 있으면 전체로 돌린다. */
+function accPicker() {
+  const list = accounts().sort((a, b) => a.localeCompare(b, 'ko'));
+  if (!list.includes(pickedAcc) || list.length < 2) pickedAcc = '';
+  return list.length < 2 ? '' : `<div class="chips accs" role="group" aria-label="계좌 고르기">${['', ...list].map((a) => `<button class="chip" data-act="acc" data-v="${esc(a)}" aria-pressed="${a === pickedAcc}">${esc(a || '전체 계좌')}</button>`).join('')}</div>`;
+}
+
 /* ---------- ① 요약 ---------- */
 function home() {
-  const res = compute(), t = res.total, b = backupInfo();
-  const recent = trades().sort(byDate).slice(0, 3);
+  const picker = accPicker(), recs = pickedTrades(), res = compute(recs), t = res.total, b = backupInfo();
+  const recent = [...recs].sort(byDate).slice(0, 3);
   const est = t.priced > 0;
   const card = (label, value, note) => `<div class="card"><dt>${label}</dt><dd><div class="big num" style="--n:${len(value)}">${value}</div>${note ? `<div class="small soft">${note}</div>` : ''}</dd></div>`;
-  const withUsd = (v, text) => (trades().some(isUsd) && v ? `달러 ${text} 포함` : '');
-  const now = today(), m = +now.slice(5, 7) - 1, month = C.periodStats(trades(), res, 'month', now.slice(0, 4)), sum = month.realized[m] + month.dividend[m];
+  const withUsd = (v, text) => (recs.some(isUsd) && v ? `달러 ${text} 포함` : '');
+  const now = today(), m = +now.slice(5, 7) - 1, month = C.periodStats(recs, res, 'month', now.slice(0, 4)), sum = month.realized[m] + month.dividend[m];
   const hello = !trades().length ? '첫 거래를 적어 볼까요?' : sum > 0 ? `이번 달<br><b class="num up">${won(sum)}</b> 벌었어요` : sum < 0 ? `이번 달<br><b class="num down">${won(-sum)}</b> 손실이에요` : '이번 달 손익은<br>아직 없어요';
   const lost = S.brokenCopy();
   view.innerHTML = `${lost ? `<div class="notice warn" role="alert"><p><b>전에 적은 기록을 읽지 못했어요.</b><br>기록 원본과 사진은 지우지 않고 그대로 두었어요. 백업 파일이 있으면 불러와 주세요.</p>
-    <a class="btn main" href="#/box/backup">백업 불러오러 가기</a><button class="btn" data-act="save-broken">읽지 못한 원본 저장</button><button class="btn" data-act="hide-broken">알림 닫기</button></div>` : ''}<p class="hello">${hello}</p><dl class="cards">
+    <a class="btn main" href="#/box/backup">백업 불러오러 가기</a><button class="btn" data-act="save-broken">읽지 못한 원본 저장</button><button class="btn" data-act="hide-broken">알림 닫기</button></div>` : ''}${picker}<p class="hello">${hello}</p><dl class="cards">
     ${card('총투자금', won(t.cost), withUsd(t.usdCost, C.usd(t.usdCost)))}
     ${card(est ? '추정 평가금' : '기록 기준 잔고', won(t.value), est && t.priced < t.holding ? `보유 ${t.holding}종목 중 ${t.priced}종목만 현재가 반영` : '')}
     ${card('실현손익', money(t.realized), withUsd(t.usdRealized, C.signedUsd(t.usdRealized)))}
     ${card('누적 배당금', won(t.div), withUsd(t.usdDiv, C.usd(t.usdDiv)))}
   </dl>
   <div class="btns"><a class="btn main" href="#/log">+ 매수/매도 적기</a><button class="btn" data-act="new-div">+ 배당 적기</button></div>
-  <h2>최근 기록</h2>
+  <h2>${pickedAcc ? esc(pickedAcc) + ' ' : ''}최근 기록</h2>
   ${recent.length ? `<ul class="list">${recent.map((r) => row(r, res, true)).join('')}</ul>` : '<p class="empty">아직 적은 기록이 없어요.</p>'}
   <h2>백업</h2>
   <div class="notice ${b.warn ? 'warn' : ''}"><p><b>${b.text}</b>${b.fresh ? `<br>백업하지 않은 기록이 ${b.fresh}건 있어요.` : ''}</p>
@@ -488,13 +498,13 @@ function stock(key) {
 /* ---------- ④ 통계 ---------- */
 const stat = { mode: 'month', year: +today().slice(0, 4) };
 function stats() {
-  const recs = trades(), res = compute(), now = +today().slice(0, 4);
+  const picker = accPicker(), recs = pickedTrades(), res = compute(recs), now = +today().slice(0, 4);
   const first = recs.reduce((m, r) => Math.min(m, +r.date.slice(0, 4)), now);
   const p = C.periodStats(recs, res, stat.mode, stat.year), month = stat.mode === 'month';
   const name = (k) => (month ? +k.slice(5) + '월' : k + '년');
   const deal = (s) => (s ? `${money(s.profitK)}<span class="small">${esc(s.stock)}${isUsd(s) ? ` (${C.signedUsd(s.profit)})` : ''} · ${dateText(s.date)}</span>` : '—');
   const skipped = res.sells.filter((s) => s.excess > 0).length;
-  view.innerHTML = `<div class="seg" role="group" aria-label="기간"><button data-act="mode" data-v="month" aria-pressed="${month}">월별</button><button data-act="mode" data-v="year" aria-pressed="${!month}">연별</button></div>
+  view.innerHTML = `${picker}<div class="seg" role="group" aria-label="기간"><button data-act="mode" data-v="month" aria-pressed="${month}">월별</button><button data-act="mode" data-v="year" aria-pressed="${!month}">연별</button></div>
     ${month ? `<div class="step"><button data-act="year" data-v="-1" aria-label="이전 해" ${stat.year <= first ? 'disabled' : ''}>‹</button><strong>${stat.year}년</strong><button data-act="year" data-v="1" aria-label="다음 해" ${stat.year >= now ? 'disabled' : ''}>›</button></div>` : ''}
     <div class="chart" id="c1"><h2>실현손익</h2></div><div class="chart" id="c2"><h2>배당금</h2></div><div class="chart" id="c3"><h2>누적 손익 추이</h2></div>
     <h2>요약</h2><div class="set"><dl class="kv">
@@ -687,6 +697,7 @@ const acts = {
   photo: (b) => openViewer(b.dataset.id, b.dataset.p),
   sort: () => { filter.asc = !filter.asc; logList(); },
   more: () => { filter.limit += 40; logList(); },
+  acc: (b) => { pickedAcc = b.dataset.v; render(); },
   mode: (b) => { stat.mode = b.dataset.v; render(); },
   year: (b) => { stat.year += +b.dataset.v; render(); },
   month: (b) => { const [y, m] = cal.ym.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.v, 1); cal.ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; cal.day = null; render(); },
@@ -700,7 +711,7 @@ const acts = {
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const again = `[data-act="${b.dataset.act}"]${b.dataset.v ? `[data-v="${b.dataset.v}"]` : ''}`;
+  const again = `[data-act="${b.dataset.act}"]${b.dataset.v ? `[data-v="${CSS.escape(b.dataset.v)}"]` : ''}`;
   acts[b.dataset.act](b);
   // 다시 그린 뒤에도 키보드 초점을 제자리에 둔다.
   if (!b.isConnected && !$('dialog[open]')) $(again)?.focus({ preventScroll: true });

@@ -52,6 +52,8 @@ h2{font-size:1.15rem;margin:2rem 0 .7rem}
 .btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:14px}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .chip{min-height:46px;padding:.2rem .9rem;border:1.5px solid var(--rule);border-radius:23px;background:var(--sheet);font-weight:600}
+.chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.accs{margin-bottom:1rem}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:2px solid var(--green);border-radius:14px;overflow:hidden;background:var(--sheet)}
 .seg button{border:0;background:none;min-height:54px;padding:.2rem .3rem;font-weight:700;color:var(--green)}
 .seg button+button{border-left:2px solid var(--green)}
