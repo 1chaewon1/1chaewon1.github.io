@@ -1,0 +1,287 @@
+// 화면과 무관한 계산·형식 변환 모음. (tests/calc.test.mjs 로 검증)
+
+const KNOWN_CODES = {
+  '005930': '삼성전자', '005935': '삼성전자우', '000660': 'SK하이닉스', '373220': 'LG에너지솔루션',
+  '207940': '삼성바이오로직스', '005380': '현대차', '000270': '기아', '068270': '셀트리온',
+  '035420': 'NAVER', '035720': '카카오', '005490': 'POSCO홀딩스', '105560': 'KB금융',
+  '055550': '신한지주', '086790': '하나금융지주', '316140': '우리금융지주', '012330': '현대모비스',
+  '051910': 'LG화학', '006400': '삼성SDI', '028260': '삼성물산', '066570': 'LG전자', '003550': 'LG',
+  '032830': '삼성생명', '000810': '삼성화재', '017670': 'SK텔레콤', '030200': 'KT', '033780': 'KT&G',
+  '015760': '한국전력', '096770': 'SK이노베이션', '034730': 'SK', '009150': '삼성전기',
+  '012450': '한화에어로스페이스', '042660': '한화오션', '329180': 'HD현대중공업',
+  '034020': '두산에너빌리티', '011200': 'HMM', '024110': '기업은행', '069500': 'KODEX 200',
+  '138040': '메리츠금융지주', '010130': '고려아연', '003670': '포스코퓨처엠', '247540': '에코프로비엠',
+  '086520': '에코프로', '090430': '아모레퍼시픽', '259960': '크래프톤', '323410': '카카오뱅크',
+};
+
+export const TYPE_NAME = { buy: '매수', sell: '매도', div: '배당', note: '노트' };
+export const DEFAULT_SETTINGS = { feeOn: false, feeRate: 0.015, taxRate: 0.2, fontSize: 'normal' };
+
+/* ---------- 형식 ---------- */
+const r6 = (n) => Math.round(n * 1e6) / 1e6;
+export const fmt = (n, digits = 0) =>
+  (Math.round(n * 10 ** digits) / 10 ** digits || 0).toLocaleString('ko-KR', { maximumFractionDigits: digits });
+export const won = (n) => fmt(n) + '원';
+export const signedWon = (n) => {
+  const v = Math.round(n);
+  return (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v)) + '원';
+};
+export const qtyText = (n) => fmt(n, 6) + '주';
+export const pct = (r) => {
+  const v = Math.round(r * 10000) / 100;
+  return (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 2) + '%';
+};
+
+/** 12,345,000 → "1,234만 5,000원" */
+export function hangulWon(n) {
+  let v = Math.round(Math.abs(n));
+  if (v < 10000) return fmt(v) + '원';
+  const eok = Math.floor(v / 1e8); v -= eok * 1e8;
+  const man = Math.floor(v / 1e4); v -= man * 1e4;
+  return [eok && fmt(eok) + '억', man && fmt(man) + '만', v && fmt(v)].filter(Boolean).join(' ') + '원';
+}
+/** 달력 칸·그래프 눈금용 짧은 금액 */
+export function shortWon(n) {
+  const a = Math.abs(n), s = n < 0 ? '−' : '';
+  if (a >= 1e8) return s + fmt(a / 1e8, a >= 1e9 ? 0 : 1) + '억';
+  if (a >= 1e4) return s + fmt(a / 1e4, a >= 1e5 ? 0 : 1) + '만';
+  return s + fmt(a);
+}
+
+export function parseNum(v) {
+  const s = String(v ?? '').replace(/[,\s원주₩]/g, '').replace('−', '-');
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  return Number(s);
+}
+export function parseDate(v) {
+  const m = String(v ?? '').trim().match(/^(\d{4})\D{1,2}(\d{1,2})\D{1,2}(\d{1,2})\D*$/)
+    || String(v ?? '').trim().match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
+  return `${m[1]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+/** 기기 시간 기준 오늘 (UTC로 계산하면 한국의 오전에 하루 밀린다) */
+export function today(offset = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function resolveStock(input) {
+  const s = String(input ?? '').trim().replace(/\s+/g, ' ');
+  return KNOWN_CODES[s.replace(/^A(?=\d{6}$)/i, '')] || s;
+}
+export const stockKey = (name) => String(name).replace(/\s+/g, '').toLowerCase();
+
+/* ---------- 계산 ---------- */
+export function autoFee(rec, settings) {
+  const amount = rec.qty * rec.price;
+  return {
+    fee: rec.fee ?? Math.floor(r6(amount * settings.feeRate / 100)),
+    tax: rec.type === 'sell' ? rec.tax ?? Math.floor(r6(amount * settings.taxRate / 100)) : 0,
+  };
+}
+
+const newPos = () => ({ qty: 0, cost: 0, fees: 0, bought: 0, realized: 0, div: 0 });
+
+/**
+ * 전체 기록을 날짜순으로 훑어 종목·계좌별 이동평균 단가와 실현손익을 낸다.
+ * 평균단가는 증권사처럼 계좌별로 따로 계산하고, 종목 합계는 계좌를 더한 값이다.
+ */
+export function compute(records, settings = DEFAULT_SETTINGS, prices = {}) {
+  const stocks = new Map();
+  const results = new Map(); // 매도 기록 id → 결과
+  const sells = [];
+
+  const groups = new Map();
+  const ordered = records.filter((r) => r.type !== 'note')
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+
+  for (const r of ordered) {
+    const key = stockKey(r.stock);
+    if (!stocks.has(key)) stocks.set(key, { key, name: r.stock, accounts: new Map(), lastDate: r.date });
+    const s = stocks.get(key);
+    s.lastDate = r.date;
+    if (!s.accounts.has(r.account)) s.accounts.set(r.account, newPos());
+    const pos = s.accounts.get(r.account);
+    if (r.type === 'div') { pos.div += r.amount; continue; }
+    const gk = JSON.stringify([key, r.account]);
+    if (!groups.has(gk)) groups.set(gk, { pos, key, queue: [] });
+    groups.get(gk).queue.push(r);
+  }
+
+  for (const { pos, key, queue } of groups.values()) {
+    while (queue.length) {
+      // 같은 날 매도를 먼저 적고 매수를 나중에 적은 경우, 그날의 매수부터 반영한다.
+      const day = queue[0].date;
+      let i = 0;
+      while (i < queue.length && queue[i].date === day && queue[i].type === 'sell' && queue[i].qty > pos.qty) i++;
+      if (i >= queue.length || queue[i].date !== day) i = 0;
+      const r = queue.splice(i, 1)[0];
+      const { fee, tax } = settings.feeOn ? autoFee(r, settings) : { fee: 0, tax: 0 };
+
+      if (r.type === 'buy') {
+        const amount = r.qty * r.price;
+        pos.qty = r6(pos.qty + r.qty);
+        pos.cost += amount;
+        pos.fees += fee;
+        pos.bought += amount;
+        continue;
+      }
+      const known = Math.min(r.qty, pos.qty);
+      const res = { id: r.id, key, date: r.date, stock: r.stock, excess: r6(r.qty - known), profit: null, rate: null, avg: null };
+      if (known > 0) {
+        const part = known === pos.qty ? 1 : known / pos.qty;
+        const cost = pos.cost * part, buyFee = pos.fees * part;
+        res.avg = pos.cost / pos.qty;
+        // 매수 기록이 없는 수량은 원가를 알 수 없어 손익에서 뺀다.
+        res.profit = Math.round(known * r.price - cost - buyFee - (fee + tax) * (known / r.qty));
+        res.rate = cost + buyFee > 0 ? res.profit / (cost + buyFee) : null;
+        pos.qty = r6(pos.qty - known);
+        pos.cost = pos.qty === 0 ? 0 : pos.cost - cost;
+        pos.fees = pos.qty === 0 ? 0 : pos.fees - buyFee;
+        pos.realized += res.profit;
+      }
+      results.set(r.id, res);
+      sells.push(res);
+    }
+  }
+
+  const total = { cost: 0, value: 0, realized: 0, div: 0, priced: 0, holding: 0 };
+  for (const s of stocks.values()) {
+    Object.assign(s, newPos());
+    for (const p of s.accounts.values()) for (const f of Object.keys(newPos())) s[f] += p[f];
+    s.qty = r6(s.qty);
+    s.avg = s.qty > 0 ? s.cost / s.qty : null;
+    s.price = prices[s.key]?.price ?? null;
+    s.priceDate = prices[s.key]?.date ?? null;
+    s.value = s.qty * (s.price ?? s.avg ?? 0);
+    s.unrealized = s.qty > 0 && s.price != null ? s.value - s.cost : null;
+    const hasResult = s.unrealized != null || s.div > 0 || sells.some((x) => x.key === s.key && x.profit != null);
+    s.rate = hasResult && s.bought > 0 ? (s.realized + s.div + (s.unrealized ?? 0)) / s.bought : null;
+    total.cost += s.cost; total.value += s.value; total.realized += s.realized; total.div += s.div;
+    if (s.qty > 0) { total.holding++; if (s.price != null) total.priced++; }
+  }
+  return { stocks, results, sells, total };
+}
+
+/** mode: 'month' (year의 1~12월) | 'year' (기록이 있는 모든 해) */
+export function periodStats(records, result, mode, year, now = today()) {
+  const divs = records.filter((r) => r.type === 'div');
+  let keys;
+  if (mode === 'month') keys = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  else {
+    const ys = [...result.sells, ...divs].map((r) => +r.date.slice(0, 4));
+    const end = Math.max(+now.slice(0, 4), ...ys), start = Math.min(end, ...ys);
+    keys = Array.from({ length: end - start + 1 }, (_, i) => String(start + i));
+  }
+  const len = keys[0].length;
+  const idx = new Map(keys.map((k, i) => [k, i]));
+  const realized = keys.map(() => 0), dividend = keys.map(() => 0);
+  const inRange = [];
+  for (const s of result.sells) {
+    const i = idx.get(s.date.slice(0, len));
+    if (i == null || s.profit == null) continue;
+    realized[i] += s.profit; inRange.push(s);
+  }
+  for (const d of divs) { const i = idx.get(d.date.slice(0, len)); if (i != null) dividend[i] += d.amount; }
+  let sum = 0;
+  const cumulative = realized.map((v, i) => { sum += v; return keys[i] > now.slice(0, len) ? null : sum; });
+  const wins = inRange.filter((s) => s.profit > 0), losses = inRange.filter((s) => s.profit < 0);
+  const pick = (a, f) => a.reduce((m, s) => (!m || f(s.profit, m.profit) ? s : m), null);
+  return {
+    keys, realized, dividend, cumulative,
+    count: inRange.length, wins: wins.length, losses: losses.length,
+    winRate: inRange.length ? wins.length / inRange.length : null,
+    best: pick(wins, (a, b) => a > b), worst: pick(losses, (a, b) => a < b),
+    realizedSum: sum, dividendSum: dividend.reduce((a, b) => a + b, 0),
+  };
+}
+
+/* ---------- 파일 ---------- */
+const CSV_HEAD = ['날짜', '구분', '계좌', '종목', '수량', '단가', '금액', '수수료', '세금', '메모', '기록번호'];
+
+export function toCSV(records) {
+  const q = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows = records.filter((r) => r.type !== 'note')
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
+    .map((r) => [r.date, TYPE_NAME[r.type], r.account, r.stock, r.qty ?? '', r.price ?? '',
+      r.type === 'div' ? r.amount : r6(r.qty * r.price), r.fee ?? '', r.tax ?? '', r.memo || '', r.id]);
+  return '\ufeff' + [CSV_HEAD, ...rows].map((r) => r.map((v) => q(String(v))).join(',')).join('\r\n') + '\r\n';
+}
+
+export function parseCSVRows(text) {
+  const src = text.replace(/^\ufeff/, '');
+  const sep = (src.split(/\r?\n/, 1)[0].match(/\t/) ? '\t' : ',');
+  const rows = [[]]; let cell = '', quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === sep) { rows.at(-1).push(cell); cell = ''; }
+    else if (c === '\n') { rows.at(-1).push(cell.replace(/\r$/, '')); cell = ''; rows.push([]); }
+    else cell += c;
+  }
+  rows.at(-1).push(cell.replace(/\r$/, ''));
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+/** → { records, errors:[{line, why}] }. 헤더 이름으로 칸을 찾으므로 순서는 달라도 된다. */
+export function fromCSV(text, makeId, now = Date.now()) {
+  const [head = [], ...rows] = parseCSVRows(text);
+  const names = head.map((h) => h.trim());
+  const col = (...alts) => names.findIndex((h) => alts.includes(h));
+  const c = {
+    date: col('날짜', '일자', '거래일', '거래일자'), type: col('구분', '거래구분'), account: col('계좌', '계좌명'),
+    stock: col('종목', '종목명', '종목코드'), qty: col('수량', '거래수량'), price: col('단가', '거래단가', '가격'),
+    amount: col('금액', '배당금', '거래금액'), fee: col('수수료'), tax: col('세금'), memo: col('메모'), id: col('기록번호'),
+  };
+  if (c.date < 0 || c.type < 0 || c.stock < 0) throw new Error('첫 줄에 날짜·구분·종목 칸이 있어야 합니다.');
+  const records = [], errors = [];
+  rows.forEach((row, i) => {
+    const get = (k) => (c[k] < 0 ? '' : (row[c[k]] ?? '').trim());
+    const type = Object.keys(TYPE_NAME).find((t) => t !== 'note' && get('type').includes(TYPE_NAME[t]));
+    const rec = {
+      id: get('id') || makeId(), type, date: parseDate(get('date')), account: get('account') || '기본 계좌',
+      stock: resolveStock(get('stock')), memo: get('memo'), photos: [], createdAt: now + i, updatedAt: now,
+    };
+    if (type === 'div') rec.amount = parseNum(get('amount'));
+    else {
+      rec.qty = parseNum(get('qty')); rec.price = parseNum(get('price'));
+      for (const f of ['fee', 'tax']) { const v = parseNum(get(f)); if (v != null) rec[f] = v; }
+    }
+    const why = invalidReason(rec);
+    if (why) errors.push({ line: i + 2, why }); else records.push(rec);
+  });
+  return { records, errors };
+}
+
+export function invalidReason(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) return '형식이 다릅니다';
+  if (!Object.hasOwn(TYPE_NAME, r.type)) return '구분(매수/매도/배당)을 알 수 없습니다';
+  if (typeof r.date !== 'string' || parseDate(r.date) !== r.date) return '날짜가 올바르지 않습니다';
+  if (r.type === 'note') return null;
+  if (typeof r.stock !== 'string' || !r.stock) return '종목이 비어 있습니다';
+  const pos = (v) => Number.isFinite(v) && v > 0;
+  if (r.type === 'div') return pos(r.amount) ? null : '배당금이 올바르지 않습니다';
+  if (!pos(r.qty)) return '수량이 올바르지 않습니다';
+  if (!Number.isFinite(r.price) || r.price < 0) return '단가가 올바르지 않습니다';
+  for (const f of ['fee', 'tax']) if (r[f] != null && !(Number.isFinite(r[f]) && r[f] >= 0)) return '수수료·세금이 올바르지 않습니다';
+  return null;
+}
+
+/** 백업 파일의 기록을 앱이 쓰는 모양으로만 추린다. */
+export function cleanRecord(r, now = Date.now()) {
+  const o = {
+    id: r.id, type: r.type, date: r.date, memo: String(r.memo ?? ''),
+    photos: Array.isArray(r.photos) ? r.photos.filter((p) => typeof p === 'string') : [],
+    createdAt: Number(r.createdAt) || now, updatedAt: Number(r.updatedAt) || now,
+  };
+  if (r.type === 'note') return o;
+  o.account = String(r.account || '기본 계좌'); o.stock = r.stock;
+  for (const f of r.type === 'div' ? ['amount'] : ['qty', 'price', 'fee', 'tax']) if (r[f] != null) o[f] = r[f];
+  return o;
+}

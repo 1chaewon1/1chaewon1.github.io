@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>주식 노트</title>
+<meta name="description" content="종이 노트처럼 적으면 평균단가·손익·배당이 계산되는 주식 기록 앱">
+<meta name="theme-color" content="#1F5C45">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top"><button class="back" data-act="back" aria-label="뒤로 가기" hidden>‹ 뒤로</button><h1 id="title" tabindex="-1">주식 노트</h1></header>
+<main id="view"><noscript>이 앱을 쓰려면 자바스크립트를 켜 주세요.</noscript></main>
+<nav class="tabs" aria-label="화면 이동">
+  <a href="#/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg><span>요약</span></a>
+  <a href="#/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20l1-4L16.5 5.5l3 3L9 19zM13 20h7"/></svg><span>매매일지</span></a>
+  <a href="#/stocks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg><span>종목별</span></a>
+  <a href="#/stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg><span>통계</span></a>
+  <a href="#/box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10.5h16M8 3.5V7M16 3.5V7"/></svg><span>배당·백업</span></a>
+</nav>
+<dialog id="sheet" class="sheet"></dialog>
+<dialog id="viewer" class="viewer"></dialog>
+<dialog id="ask" class="ask"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
