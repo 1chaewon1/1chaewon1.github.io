@@ -4,10 +4,12 @@ import { DEFAULT_SETTINGS, invalidReason, cleanRecord, parseDate } from './calc.
 const KEY = 'stock-note-v1';
 const blank = () => ({ records: [], prices: {}, usdRate: null, settings: { ...DEFAULT_SETTINGS }, lastBackup: null, lastAccount: '' });
 
+export let blocked = false; // 브라우저가 저장을 막아 둔 상태
 export let state = load();
 
 function load() {
-  const raw = localStorage.getItem(KEY);
+  let raw;
+  try { raw = localStorage.getItem(KEY); } catch { blocked = true; }
   if (!raw) return blank();
   try { return { ...blank(), ...sanitize(JSON.parse(raw)) }; } catch {
     // 읽지 못한 원본은 덮어쓰지 않고 따로 남겨 둔다.

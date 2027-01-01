@@ -125,7 +125,7 @@ li+li>.row{border-top:1px solid var(--rule)}
 /* 종목 */
 .stock{display:block;width:100%;text-align:left;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1rem}
 li+li>.stock{margin-top:14px}
-.stock h3{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 1rem;font-size:1.25rem;margin-bottom:.4rem}
+.stock h2{margin-top:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 1rem;font-size:1.25rem;margin-bottom:.4rem}
 .kv{display:grid;grid-template-columns:1fr}
 .kv>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1rem;padding:.35rem 0;border-top:1px solid var(--hair)}
 .kv dd{font-weight:700;text-align:right;margin-left:auto}
@@ -137,7 +137,7 @@ li+li>.stock{margin-top:14px}
 .step button:disabled{border-color:var(--rule);color:var(--soft);cursor:default}
 .step strong{font-size:1.3rem;text-align:center}
 .chart{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:.9rem .8rem;margin-top:14px}
-.chart h3{font-size:1.08rem}
+.chart h2{font-size:1.08rem;margin:0}
 .chart .read{min-height:1.9rem;font-weight:700}
 .chart svg{display:block;width:100%;overflow:visible}
 .chart text{fill:var(--soft);font-variant-numeric:tabular-nums}
@@ -165,7 +165,7 @@ summary::before{content:"▸";margin-right:.5rem} details[open]>summary::before{
 .album button{border:1px solid var(--rule);background:var(--sheet);border-radius:8px;padding:6px 6px .6rem;text-align:left;width:100%}
 .album img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border-radius:4px;background:var(--wash);margin-bottom:.4rem}
 .set{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1rem;display:grid;gap:.9rem}
-.set+.set{margin-top:14px} .set h3{font-size:1.1rem}
+.set+.set{margin-top:14px} .set h2{font-size:1.1rem;margin:0}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-weight:700;min-height:54px;cursor:pointer}
 .switch input{appearance:none;flex:none;width:68px;height:38px;border-radius:19px;background:#7E9186;position:relative;margin:0;cursor:pointer}
 .switch input::after{content:"";position:absolute;inset:4px auto 4px 4px;width:30px;border-radius:50%;background:#fff}

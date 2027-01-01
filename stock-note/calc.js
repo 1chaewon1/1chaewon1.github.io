@@ -293,7 +293,7 @@ export function fromCSV(text, makeId, now = Date.now()) {
 export function invalidReason(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) return '형식이 다릅니다';
   if (!Object.hasOwn(TYPE_NAME, r.type)) return '구분(매수/매도/배당)을 알 수 없습니다';
-  if (typeof r.date !== 'string' || parseDate(r.date) !== r.date) return '날짜가 올바르지 않습니다';
+  if (typeof r.date !== 'string' || parseDate(r.date) !== r.date || r.date < '1950' || r.date > '2100') return '날짜가 올바르지 않습니다';
   if (r.type === 'note') return null;
   if (typeof r.stock !== 'string' || !r.stock) return '종목이 비어 있습니다';
   const pos = (v) => Number.isFinite(v) && v > 0;
